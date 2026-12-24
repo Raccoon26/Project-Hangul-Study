@@ -1,0 +1,414 @@
+{
+  "schemaVersion": 1,
+  "prototype": "dist/index.html",
+  "count": 58,
+  "notes": "Proposed mapping to existing SwiftUI views. Multiple entries are states, not separate view files.",
+  "screens": [
+    {
+      "id": "home",
+      "label": "ホーム",
+      "group": "ホーム・教材",
+      "icon": "home",
+      "nativeView": "RootView"
+    },
+    {
+      "id": "courses",
+      "label": "学習コース",
+      "group": "ホーム・教材",
+      "icon": "book",
+      "nativeView": "LearnView"
+    },
+    {
+      "id": "chapters",
+      "label": "章一覧",
+      "group": "ホーム・教材",
+      "icon": "book",
+      "nativeView": "CurriculumView"
+    },
+    {
+      "id": "courseinfo",
+      "label": "学習情報",
+      "group": "ホーム・教材",
+      "icon": "book",
+      "nativeView": "CurriculumView"
+    },
+    {
+      "id": "placement",
+      "label": "開始位置",
+      "group": "ホーム・教材",
+      "icon": "settings",
+      "nativeView": "PlacementView"
+    },
+    {
+      "id": "diagnostic",
+      "label": "レベル診断",
+      "group": "ホーム・教材",
+      "icon": "play",
+      "nativeView": "PlacementView"
+    },
+    {
+      "id": "diagnostic-result",
+      "label": "診断結果",
+      "group": "ホーム・教材",
+      "icon": "checkcircle",
+      "nativeView": "PlacementView"
+    },
+    {
+      "id": "resume-list",
+      "label": "続きから",
+      "group": "ホーム・教材",
+      "icon": "clock",
+      "nativeView": "CurriculumResumeView"
+    },
+    {
+      "id": "study",
+      "label": "単語：出題",
+      "group": "単語・書き取り",
+      "icon": "play",
+      "nativeView": "VocabularyStudySessionView / VocabularyCardContentView"
+    },
+    {
+      "id": "meaning",
+      "label": "単語：意味の表示",
+      "group": "単語・書き取り",
+      "icon": "play",
+      "nativeView": "VocabularyStudySessionView / VocabularyCardContentView"
+    },
+    {
+      "id": "write",
+      "label": "書いて覚える",
+      "group": "単語・書き取り",
+      "icon": "pen",
+      "nativeView": "VocabularyStudySessionView / LessonSessionView"
+    },
+    {
+      "id": "round",
+      "label": "周回結果",
+      "group": "単語・書き取り",
+      "icon": "review",
+      "nativeView": "VocabularyStudySessionView"
+    },
+    {
+      "id": "vocab-complete",
+      "label": "単語学習完了",
+      "group": "単語・書き取り",
+      "icon": "checkcircle",
+      "nativeView": "VocabularyStudySessionView"
+    },
+    {
+      "id": "hangul",
+      "label": "ハングルの学習",
+      "group": "文字・発音",
+      "icon": "book",
+      "nativeView": "LessonSessionView"
+    },
+    {
+      "id": "pronunciation",
+      "label": "発音・パッチム",
+      "group": "文字・発音",
+      "icon": "sound",
+      "nativeView": "LessonSessionView"
+    },
+    {
+      "id": "lesson-quiz",
+      "label": "確認問題",
+      "group": "文字・発音",
+      "icon": "play",
+      "nativeView": "LessonSessionView"
+    },
+    {
+      "id": "lesson-feedback",
+      "label": "確認問題：解答",
+      "group": "文字・発音",
+      "icon": "checkcircle",
+      "nativeView": "LessonSessionView"
+    },
+    {
+      "id": "lesson-complete",
+      "label": "レッスン完了",
+      "group": "文字・発音",
+      "icon": "checkcircle",
+      "nativeView": "LessonSessionView"
+    },
+    {
+      "id": "grammar-recall",
+      "label": "文法：思い出す",
+      "group": "文法・入力",
+      "icon": "book",
+      "nativeView": "GrammarLearningViews"
+    },
+    {
+      "id": "grammar-explain",
+      "label": "文法：意味・形",
+      "group": "文法・入力",
+      "icon": "book",
+      "nativeView": "GrammarLearningViews"
+    },
+    {
+      "id": "grammar-example",
+      "label": "文法：例文",
+      "group": "文法・入力",
+      "icon": "book",
+      "nativeView": "GrammarLearningViews"
+    },
+    {
+      "id": "grammar-quiz",
+      "label": "文法：問題",
+      "group": "文法・入力",
+      "icon": "play",
+      "nativeView": "GrammarLearningViews"
+    },
+    {
+      "id": "grammar-feedback",
+      "label": "文法：解答と解説",
+      "group": "文法・入力",
+      "icon": "checkcircle",
+      "nativeView": "GrammarLearningViews"
+    },
+    {
+      "id": "grammar-judge",
+      "label": "文法：自己評価",
+      "group": "文法・入力",
+      "icon": "review",
+      "nativeView": "GrammarLearningViews"
+    },
+    {
+      "id": "grammar-round",
+      "label": "文法：周回結果",
+      "group": "文法・入力",
+      "icon": "review",
+      "nativeView": "GrammarLearningViews"
+    },
+    {
+      "id": "grammar-complete",
+      "label": "文法：学習完了",
+      "group": "文法・入力",
+      "icon": "checkcircle",
+      "nativeView": "GrammarLearningViews"
+    },
+    {
+      "id": "production",
+      "label": "活用・入力練習",
+      "group": "文法・入力",
+      "icon": "pen",
+      "nativeView": "ProductionView"
+    },
+    {
+      "id": "production-feedback",
+      "label": "入力：解答・解説",
+      "group": "文法・入力",
+      "icon": "checkcircle",
+      "nativeView": "ProductionView"
+    },
+    {
+      "id": "production-complete",
+      "label": "入力練習完了",
+      "group": "文法・入力",
+      "icon": "checkcircle",
+      "nativeView": "ProductionView"
+    },
+    {
+      "id": "listening",
+      "label": "リスニング：再生前",
+      "group": "聞き取り",
+      "icon": "sound",
+      "nativeView": "ListeningView"
+    },
+    {
+      "id": "listening-played",
+      "label": "リスニング：再生後",
+      "group": "聞き取り",
+      "icon": "play",
+      "nativeView": "ListeningView"
+    },
+    {
+      "id": "dictation",
+      "label": "書き取り：入力",
+      "group": "聞き取り",
+      "icon": "pen",
+      "nativeView": "ListeningView"
+    },
+    {
+      "id": "listening-feedback",
+      "label": "聞き取り：解答",
+      "group": "聞き取り",
+      "icon": "checkcircle",
+      "nativeView": "ListeningView"
+    },
+    {
+      "id": "listening-complete",
+      "label": "聞き取り練習完了",
+      "group": "聞き取り",
+      "icon": "checkcircle",
+      "nativeView": "ListeningView"
+    },
+    {
+      "id": "review",
+      "label": "復習一覧",
+      "group": "復習・検索",
+      "icon": "review",
+      "nativeView": "VocabularyListView / VocabularyStudySetsView"
+    },
+    {
+      "id": "srs",
+      "label": "長期復習",
+      "group": "復習・検索",
+      "icon": "review",
+      "nativeView": "ReviewSessionView"
+    },
+    {
+      "id": "srs-revealed",
+      "label": "長期復習：評価",
+      "group": "復習・検索",
+      "icon": "review",
+      "nativeView": "ReviewSessionView"
+    },
+    {
+      "id": "srs-complete",
+      "label": "復習完了",
+      "group": "復習・検索",
+      "icon": "checkcircle",
+      "nativeView": "ReviewSessionView"
+    },
+    {
+      "id": "grammar-review",
+      "label": "文法の復習",
+      "group": "復習・検索",
+      "icon": "book",
+      "nativeView": "GrammarReviewView"
+    },
+    {
+      "id": "listening-review",
+      "label": "聞き取りの復習",
+      "group": "復習・検索",
+      "icon": "sound",
+      "nativeView": "ListeningView"
+    },
+    {
+      "id": "saved",
+      "label": "お気に入り・苦手",
+      "group": "復習・検索",
+      "icon": "book",
+      "nativeView": "VocabularyStudySetsView / VocabularyListView"
+    },
+    {
+      "id": "maintenance",
+      "label": "維持学習",
+      "group": "復習・検索",
+      "icon": "review",
+      "nativeView": "MaintenanceView"
+    },
+    {
+      "id": "search",
+      "label": "検索",
+      "group": "復習・検索",
+      "icon": "search",
+      "nativeView": "LookupView"
+    },
+    {
+      "id": "search-empty",
+      "label": "検索結果なし",
+      "group": "復習・検索",
+      "icon": "search",
+      "nativeView": "LookupView"
+    },
+    {
+      "id": "detail",
+      "label": "単語詳細",
+      "group": "復習・検索",
+      "icon": "book",
+      "nativeView": "LookupDetailView"
+    },
+    {
+      "id": "grammar-detail",
+      "label": "文法詳細",
+      "group": "復習・検索",
+      "icon": "book",
+      "nativeView": "LookupDetailView"
+    },
+    {
+      "id": "example-detail",
+      "label": "例文詳細",
+      "group": "復習・検索",
+      "icon": "book",
+      "nativeView": "LookupDetailView"
+    },
+    {
+      "id": "record",
+      "label": "学習記録",
+      "group": "記録・設定",
+      "icon": "record",
+      "nativeView": "RecordsView"
+    },
+    {
+      "id": "settings",
+      "label": "設定",
+      "group": "記録・設定",
+      "icon": "settings",
+      "nativeView": "SettingsView"
+    },
+    {
+      "id": "notifications",
+      "label": "学習通知",
+      "group": "記録・設定",
+      "icon": "calendar",
+      "nativeView": "SettingsView"
+    },
+    {
+      "id": "appearance",
+      "label": "外観・文字サイズ",
+      "group": "記録・設定",
+      "icon": "settings",
+      "nativeView": "SettingsView"
+    },
+    {
+      "id": "remove-ads",
+      "label": "広告を削除",
+      "group": "記録・設定",
+      "icon": "settings",
+      "nativeView": "RemoveAdsView"
+    },
+    {
+      "id": "purchase-state",
+      "label": "購入状態",
+      "group": "記録・設定",
+      "icon": "checkcircle",
+      "nativeView": "RemoveAdsView"
+    },
+    {
+      "id": "privacy",
+      "label": "プライバシー・データ",
+      "group": "記録・設定",
+      "icon": "settings",
+      "nativeView": "SettingsView"
+    },
+    {
+      "id": "audio-unavailable",
+      "label": "音声を利用できない",
+      "group": "記録・設定",
+      "icon": "sound",
+      "nativeView": "ListeningView / LessonSessionView"
+    },
+    {
+      "id": "empty-course",
+      "label": "教材未収録",
+      "group": "記録・設定",
+      "icon": "book",
+      "nativeView": "CurriculumView"
+    },
+    {
+      "id": "retired",
+      "label": "教材の保留",
+      "group": "記録・設定",
+      "icon": "review",
+      "nativeView": "MaintenanceView / CurriculumView"
+    },
+    {
+      "id": "error",
+      "label": "データ読み込みエラー",
+      "group": "記録・設定",
+      "icon": "review",
+      "nativeView": "RootView / affected view"
+    }
+  ]
+}

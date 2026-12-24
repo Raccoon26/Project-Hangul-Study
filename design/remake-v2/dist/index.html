@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="ja">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Hangul Study v2.0</title><link rel="stylesheet" href="style.css"></head>
+<body>
+<div class="workspace">
+<aside class="rail"><div class="brand"><span class="logo">한</span><div><strong>Hangul Study</strong><div class="sub">v2.0 · 全画面デザイン</div></div></div><div class="rail-label">画面プレビュー</div><div id="screenLinks"></div><button class="reference-btn" id="referenceButton">デザイン原案を見る <span>↗</span></button><p class="rail-note">操作できるデザイン試作版。学習内容・履歴はサンプルです。</p></aside>
+<div class="preview"><div class="device" id="app"></div></div>
+<aside class="guide"><h2>デザイン原案</h2><button class="reference-image" id="referenceImage"><img src="reference.png" alt="承認済みのデザイン原案"></button><p>白を基調に、落ち着いた青と薄い水色。原案の画面構成を保ちながら、周回学習・文字・文法・聞き取り・検索・設定まで展開しました。</p><h3>試すには</h3><ol><li>学習コースから初中級単語を選択</li><li>第3章を開始して意味を確認</li><li>「まだ覚えていない」を選択</li><li>周回結果から未習得の単語をもう一度学習</li></ol><button class="plain" id="reset">試作版の学習状態をリセット</button></aside>
+</div>
+<dialog id="refDialog"><button id="closeRef" aria-label="閉じる">×</button><img src="reference.png" alt="Hangul Study v2.0 デザイン原案"></dialog>
+<div id="toast" role="status"></div>
+<script src="extended.js"></script><script src="app.js"></script></body></html>
