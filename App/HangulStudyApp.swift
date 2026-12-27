@@ -20,7 +20,7 @@ struct HangulStudyApp: App {
                 .environmentObject(model)
                 .environmentObject(audio).environmentObject(preferences)
                 .environmentObject(purchases).environmentObject(ads)
-                .tint(.indigo)
+                .tint(StudyTheme.primary)
                 .task { purchases.start(); await preferences.reconcile() }
                 .onChange(of:phase) { if $0 == .active { Task { await preferences.reconcile() } } }
         }

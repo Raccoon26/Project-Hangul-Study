@@ -79,11 +79,13 @@ final class StatisticsAndSettingsTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at:folder) }
         let url = folder.appendingPathComponent("u.sqlite"), repo = try progress(url), now = Date()
         let empty = try await repo.statistics(now:now,timeZone:.current)
+        XCTAssertEqual(empty.consecutiveDays, 0)
         XCTAssertTrue(empty.windows.allSatisfy { $0.actions == 0 }); XCTAssertEqual(empty.seenWords,0)
         let event = StudyEvent(id:UUID(),contentID:ContentID(rawValue:UUID().uuidString),contentRevision:1,contentVersion:13,occurredAt:now,timeZoneID:TimeZone.current.identifier,skill:"production_polite",outcome:.correct,durationMilliseconds:0,sessionID:nil)
         try await repo.record(event); try await repo.record(event)
         let reopened = try progress(url)
         let stats = try await reopened.statistics(now:now,timeZone:.current)
+        XCTAssertEqual(stats.consecutiveDays, 1)
         XCTAssertEqual(stats.windows.first?.actions,1); XCTAssertEqual(stats.windows.first?.productionCorrect,1); XCTAssertEqual(stats.seenWords,1)
     }
     func testUnchangedLessonSurvivesContentReleaseWithoutReset() async throws {

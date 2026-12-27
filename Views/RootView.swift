@@ -5,17 +5,24 @@ struct RootView: View {
     @EnvironmentObject private var model: AppModel
     var body: some View {
         Group {
-            if model.container != nil {
+            if let services = model.container {
                 TabView {
                     NavigationStack { LearnView() }
-                        .tabItem { Label("学ぶ", systemImage: "book") }
+                        .tabItem { Label("ホーム", systemImage: "house.fill") }
+                    NavigationStack { CurriculumView(services: services) }
+                        .tabItem { Label("学習", systemImage: "book") }
+                    NavigationStack { CurriculumReviewView(services: services) }
+                        .tabItem { Label("復習", systemImage: "arrow.triangle.2.circlepath") }
                     NavigationStack { LookupView() }
-                        .tabItem { Label("調べる", systemImage: "magnifyingglass") }
+                        .tabItem { Label("検索", systemImage: "magnifyingglass") }
                     NavigationStack { RecordsView() }
-                        .tabItem { Label("記録", systemImage: "chart.bar") }
-                    NavigationStack { SettingsView() }
-                        .tabItem { Label("設定", systemImage: "gearshape") }
+                        .tabItem { Label("記録", systemImage: "chart.bar.fill") }
                 }
+                .environment(\.defaultMinListRowHeight, 44)
+                .environment(\.defaultMinListHeaderHeight, 24)
+                .navigationBarTitleDisplayMode(.inline)
+                .listStyle(.plain)
+                .buttonBorderShape(.roundedRectangle(radius: 10))
                 .alert("確認", isPresented: Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } })) {
                     Button("閉じる", role: .cancel) { model.errorMessage = nil }
                 } message: { Text(model.errorMessage ?? "") }
@@ -40,5 +47,34 @@ struct FixtureNotice: View {
         Label("開発用サンプルです。学習教材の完成版ではありません", systemImage: "info.circle")
             .font(.footnote).foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+enum StudyTheme {
+    static let ink = adaptive(0x101E2E, 0xEDF5FC)
+    static let secondary = adaptive(0x66717C, 0xB2BFCC)
+    static let primary = adaptive(0x17678E, 0x83CDF4)
+    static let dark = adaptive(0x175B80, 0x94D6FA)
+    static let accent = adaptive(0x087D91, 0x58D4DC)
+    static let border = adaptive(0xE0E6EB, 0x384858)
+    static let pale = adaptive(0xF4F8FB, 0x172635)
+
+    static func adaptive(_ light: Int, _ dark: Int) -> Color {
+        Color(uiColor: UIColor { traits in
+            let rgb = traits.userInterfaceStyle == .dark ? dark : light
+            return UIColor(red: CGFloat(rgb >> 16) / 255, green: CGFloat((rgb >> 8) & 255) / 255,
+                           blue: CGFloat(rgb & 255) / 255, alpha: 1)
+        })
+    }
+}
+
+struct StudyProgress: View {
+    let completed: Int
+    let total: Int
+
+    var body: some View {
+        ProgressView(value: Double(completed), total: Double(max(1, total)))
+            .tint(StudyTheme.accent)
+            .accessibilityValue("\(completed) / \(total)")
     }
 }

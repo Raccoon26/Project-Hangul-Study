@@ -19,9 +19,9 @@ struct VocabularyStudySessionView: View {
         VStack(spacing: 0) {
             header
             if let state = model.session, !state.completed {
-                ProgressView(value: Double(state.position), total: Double(state.order.count))
+                StudyProgress(completed: state.position, total: state.order.count)
                     .padding(.horizontal, 24).accessibilityLabel("この周の進み具合")
-                    .accessibilityValue("\(state.position) / \(state.order.count)語を確認済み")
+
             }
             ScrollViewReader { proxy in
                 ScrollView {
@@ -29,7 +29,7 @@ struct VocabularyStudySessionView: View {
                         if let state = model.session {
                             if state.completed { completion(state) }
                             else if state.needsNextRound { roundSummary(state) }
-                            else if let card = model.card { VocabularyCardContentView(card: card, revealed: state.revealed).id(card.id) }
+                            else if let card = model.card { VocabularyCardContentView(card: card, revealed: state.revealed, previewExample: true).id(card.id) }
                         }
                         if model.busy && model.card == nil { ProgressView("読み込み中") }
                         if let error = model.errorMessage {
@@ -44,6 +44,7 @@ struct VocabularyStudySessionView: View {
                 }.onChange(of: model.session?.id) { _ in proxy.scrollTo("word-top", anchor: .top) }
             }
         }.background(Color(uiColor: .systemBackground))
+            .toolbar(.hidden, for: .navigationBar)
             .safeAreaInset(edge: .bottom, spacing: 0) { actions }
             .interactiveDismissDisabled(model.busy)
             .task { visible = true; await model.open(); await ads.prepare() }
@@ -63,7 +64,7 @@ struct VocabularyStudySessionView: View {
             Button { audio.stop(); dismiss() } label: { Image(systemName: "xmark").frame(width: 44, height: 44) }
                 .accessibilityLabel("学習を閉じる。保存した位置から再開できます").disabled(model.busy)
             VStack(alignment: .leading, spacing: 3) {
-                Text(model.set.title).font(.subheadline.weight(.medium))
+                Text(model.set.level.japaneseName + "単語 · 第\(model.set.number)セット").font(.subheadline.weight(.medium))
                 if let state = model.session { Text("\(state.round)周目").font(.caption).foregroundStyle(.secondary) }
             }
             Spacer(minLength: 0)
@@ -75,8 +76,9 @@ struct VocabularyStudySessionView: View {
     private func roundSummary(_ state: VocabularySession) -> some View {
         VStack(alignment: .leading, spacing: 20) {
             Text("\(state.round)周目を終えました").font(.title2.weight(.semibold))
-            Text("次は\(state.deferred.count)語").font(.largeTitle.weight(.medium))
-            Text("「覚える」を選んだ単語だけを、もう一度確認しましょう。").foregroundStyle(.secondary)
+            Text("覚えている  \(state.order.count - state.deferred.count)語").monospacedDigit()
+            Text("まだ覚えていない  \(state.deferred.count)語").font(.largeTitle.weight(.medium))
+            Text("「まだ覚えていない」を選んだ単語だけを、もう一度確認しましょう。").foregroundStyle(.secondary)
             if state.deferred.count == 1 {
                 Text("最後の1語です。少し間を置いてから続けても大丈夫です。").font(.subheadline).foregroundStyle(.secondary)
             }
@@ -84,7 +86,8 @@ struct VocabularyStudySessionView: View {
     }
     private func completion(_ state: VocabularySession) -> some View {
         VStack(alignment: .leading, spacing: 24) {
-            Text("完了").font(.largeTitle.weight(.semibold)).accessibilityAddTraits(.isHeader)
+            Image(systemName: "checkmark.circle").font(.largeTitle).foregroundStyle(StudyTheme.accent).accessibilityHidden(true)
+            Text("学習完了！").font(.largeTitle.weight(.semibold)).accessibilityAddTraits(.isHeader)
             Text("\(state.round)周で\(state.vocabularyIDs.count)語を確認しました").font(.title2)
             Text("今回の確認は完了です。復習予定に登録しました。「今日の復習」でまた確認しましょう。").foregroundStyle(.secondary)
             if !model.hasNext { Text("収録中の単語はすべてセットに追加されています。").foregroundStyle(.secondary) }
@@ -95,7 +98,7 @@ struct VocabularyStudySessionView: View {
     private var actions: some View {
         VStack(spacing: 0) {
             Divider()
-            Group {
+            VStack(spacing: 8) {
                 if let state = model.session, model.errorMessage == nil {
                     if state.completed {
                         Button { audio.stop(); if model.hasNext { Task { await model.nextSet() } } else { dismiss() } } label: {
@@ -106,25 +109,33 @@ struct VocabularyStudySessionView: View {
                             Text("\(state.round + 1)周目へ").frame(maxWidth: .infinity, minHeight: 28)
                         }.buttonStyle(.borderedProminent)
                     } else if model.card != nil {
-                        if state.revealed {
+                        if !state.revealed {
+                            Button { perform(.reveal, revision: state.revision) } label: {
+                                Text("意味を見る").font(.headline).frame(maxWidth: .infinity, minHeight: 44)
+                            }.buttonStyle(.plain).foregroundStyle(StudyTheme.dark)
+                                .background(StudyTheme.pale, in: RoundedRectangle(cornerRadius: 8))
+                                .padding(.bottom, 8)
+                        }
+                        Group {
                             ViewThatFits(in: .horizontal) {
                                 HStack(spacing: 12) { decisionButtons(revision:state.revision) }
                                 VStack(spacing: 10) { decisionButtons(revision:state.revision) }
                             }
-                        } else {
-                            Button { perform(.reveal, revision:state.revision) } label: { Text("意味を見る").frame(maxWidth: .infinity, minHeight: 28) }
-                                .buttonStyle(.borderedProminent)
-                        }
+                        }.disabled(!state.revealed)
                     }
                 }
-            }.controlSize(.large).disabled(model.busy).frame(maxWidth: 600).padding(16)
+            }.buttonBorderShape(.roundedRectangle(radius: 10)).controlSize(.large).disabled(model.busy).frame(maxWidth: 600).padding(16)
         }.frame(maxWidth: .infinity).background(Color(uiColor: .systemBackground))
     }
     @ViewBuilder private func decisionButtons(revision: Int) -> some View {
-        Button { perform(.decide(.learn), revision:revision) } label: { Text("覚える").frame(maxWidth: .infinity, minHeight: 28) }
-            .buttonStyle(.bordered).accessibilityHint("次の周でもう一度確認します")
-        Button { perform(.decide(.known), revision:revision) } label: { Text("覚えてる").frame(maxWidth: .infinity, minHeight: 28) }
-            .buttonStyle(.borderedProminent).accessibilityHint("この学習では通過します。後で学び直せます")
+        Button { perform(.decide(.known), revision: revision) } label: {
+            Text("覚えている").frame(maxWidth: .infinity, minHeight: 48)
+        }.buttonStyle(StudyDecisionStyle(filled: false))
+            .accessibilityHint("この回読を通過し、長期復習に残します")
+        Button { perform(.decide(.learn), revision: revision) } label: {
+            Text("まだ覚えていない").frame(maxWidth: .infinity, minHeight: 48)
+        }.buttonStyle(StudyDecisionStyle(filled: true))
+            .accessibilityHint("次の周でもう一度確認します")
     }
     private func perform(_ action: VocabularyAction, revision: Int) {
         audio.stop()
@@ -139,5 +150,18 @@ struct VocabularyStudySessionView: View {
                 foregroundSeconds:ProcessInfo.processInfo.systemUptime - activeSince,
                 resumed:interrupted || completed.startedAt < openedAt), stopAudio:audio.stop)
         }
+    }
+}
+
+private struct StudyDecisionStyle: ButtonStyle {
+    let filled: Bool
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.font(.subheadline.bold())
+            .foregroundStyle(filled ? Color(uiColor: .systemBackground) : StudyTheme.dark)
+            .background(filled ? StudyTheme.primary : .clear, in: RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(StudyTheme.primary))
+            .opacity(enabled ? (configuration.isPressed ? 0.75 : 1) : 0.45)
     }
 }

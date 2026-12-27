@@ -12,13 +12,37 @@ struct VocabularyStudySetsView: View {
     @State private var busy = false
     @State private var errorMessage: String?
     @State private var selection: VocabularyStudySet?
+    private var chapters: [StudyChapter] {
+        var result: [StudyChapter] = []
+        var offset = 0
+        for set in sets {
+            let number = offset / VocabularySetCatalog.chapterSize + 1
+            if result.last?.id != number { result.append(StudyChapter(id: number)) }
+            result[result.count - 1].sets.append(set)
+            offset += set.vocabularyIDs.count
+        }
+        return result
+    }
+
+    private struct StudyChapter: Identifiable {
+        let id: Int
+        var sets: [VocabularyStudySet] = []
+        var completed: Int {
+            sets.filter { $0.completedCount > 0 }.reduce(0) { $0 + $1.vocabularyIDs.count }
+        }
+    }
+
     var body: some View {
         List {
             Section {
                 Text("\(total)語").font(.title2).monospacedDigit()
-                Text("1セット約20語。意味を思い出してから確認し、覚えたい単語だけを次の周で繰り返します。")
+                if sets.isEmpty && total > 0 {
+                    Text("第1章").font(.headline)
+                    StudyProgress(completed: 0, total: min(total, VocabularySetCatalog.chapterSize))
+                }
+                Text("1章は最大50語。約20語ずつに分け、まだ覚えていない単語だけを次の周で繰り返します。")
                     .foregroundStyle(.secondary)
-                Text("一度通過しても、いつでも学び直せます。").font(.footnote).foregroundStyle(.secondary)
+                Text("完了したセットはいつでも学び直せます。").font(.footnote).foregroundStyle(.secondary)
             }
             if let resume = resumeSet {
                 Section {
@@ -28,26 +52,35 @@ struct VocabularyStudySetsView: View {
                     }.disabled(busy)
                 }
             }
-            Section("学習セット") {
-                ForEach(sets) { set in
-                    Button { selection = set } label: {
-                        HStack(spacing: 16) {
-                            VStack(alignment: .leading, spacing: 6) {
-                                Text(set.title).foregroundStyle(.primary)
-                                Text("\(set.vocabularyIDs.count)語 · " + (set.hasActiveSession ? "続きから" : set.completedCount > 0 ? "完了・もう一度見る" : "始める"))
-                                    .font(.subheadline).foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Image(systemName: set.completedCount > 0 ? "checkmark" : "chevron.right").accessibilityHidden(true)
-                        }.padding(.vertical, 8).frame(minHeight: 44)
-                    }.disabled(busy)
+            ForEach(chapters) { chapter in
+                Section {
+                    let size = min(VocabularySetCatalog.chapterSize, max(0, total - (chapter.id - 1) * VocabularySetCatalog.chapterSize))
+                    LabeledContent("確認済み", value: "\(chapter.completed) / \(size)語")
+                    StudyProgress(completed: chapter.completed, total: size)
+                    ForEach(chapter.sets) { set in
+                        Button { selection = set } label: {
+                            HStack(spacing: 16) {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Text("第\(set.number)セット").foregroundStyle(.primary)
+                                    Text("\(set.vocabularyIDs.count)語 · " + (set.hasActiveSession ? "続きから" : set.completedCount > 0 ? "完了・もう一度見る" : "始める"))
+                                        .font(.subheadline).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Image(systemName: set.completedCount > 0 ? "checkmark" : "chevron.right").accessibilityHidden(true)
+                            }.padding(.vertical, 8).frame(minHeight: 44)
+                        }.disabled(busy)
+                    }
+                } header: {
+                    Text("第\(chapter.id)章").font(.headline).foregroundStyle(StudyTheme.ink)
                 }
+            }
+            Section {
                 if hasMore {
-                    Button("以前のセットをさらに表示") { Task { await load(more: true) } }.frame(minHeight: 44).disabled(busy)
+                    Button("次のセットをさらに表示") { Task { await load(more: true) } }.frame(minHeight: 44).disabled(busy)
                 }
                 Button { Task { await create() } } label: {
-                    Label("新しいセットを始める", systemImage: "plus").frame(minHeight: 44)
-                }.disabled(busy || total == 0)
+                    Label("次のセットを始める", systemImage: "plus").frame(minHeight: 44)
+                }.disabled(busy || total == 0 || hasMore || sets.reduce(0) { $0 + $1.vocabularyIDs.count } >= total)
             }
             if busy { ProgressView("読み込み中") }
             if let error = errorMessage {
@@ -77,7 +110,7 @@ struct VocabularyStudySetsView: View {
         guard !busy else { return }
         busy = true; errorMessage = nil
         defer { busy = false }
-        do { selection = try await VocabularySetCatalog(content: services.content, progress: services.progress).createNext(level: level) }
+        do { selection = try await VocabularySetCatalog(content: services.content, progress: services.progress).createChapterPart(level: level) }
         catch { errorMessage = LearningErrorMessage.message(for: error) }
     }
 }

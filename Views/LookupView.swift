@@ -27,7 +27,7 @@ struct LookupView: View {
                     .scrollDismissesKeyboard(.interactively)
                     .task(id:model.term) { await model.search(services:services) }
             }
-        }.navigationTitle("調べる")
+        }.navigationTitle("検索").navigationBarTitleDisplayMode(.inline)
     }
 }
 @MainActor
