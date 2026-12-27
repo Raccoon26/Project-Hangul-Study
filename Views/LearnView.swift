@@ -12,51 +12,82 @@ struct LearnView: View {
     @State private var error: String?
     @State private var loaded = false
     private var due: Int { model.reviews.due + model.grammarReviews.due + model.listeningDue }
+    @State private var streak: Int?
+    @Environment(\.dynamicTypeSize) private var typeSize
+    private var level: LearningLevel { profile?.level ?? .hangul }
+
     var body: some View {
-        List {
-            Section {
-                Text("한국어").font(.largeTitle).accessibilityLabel("韓国語")
-                Text("少しずつ、長く学ぶ").foregroundStyle(Color.primary).fixedSize(horizontal:false,vertical:true)
-            }
-            if let services = model.container {
-                if loaded && profile == nil {
-                    Section {
-                        NavigationLink("学習の開始位置を選ぶ") { PlacementView(services:services) }.learningRow()
-                        Text("初めての方も、学習経験のある方も。短い確認で始められます。既存の学習記録はそのまま残ります。").font(.subheadline).foregroundStyle(Color.primary).fixedSize(horizontal:false,vertical:true)
-                    } header: { Text("はじめに").foregroundStyle(Color.primary).fixedSize(horizontal:false,vertical:true) }
+        ScrollView {
+            VStack(spacing: 0) {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("こんにちは").font(.title.bold()).accessibilityAddTraits(.isHeader)
+                    Text("今日も韓国語を\n学習しましょう。").font(.headline).lineSpacing(5)
                 }
-                Section {
-                    if let resume = resume {
-                        Button { launch = resume } label: {
-                            Text(resume.title).font(.body).foregroundStyle(Color.primary).lineLimit(nil)
-                                .fixedSize(horizontal:false,vertical:true).frame(minHeight:44)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 22).padding(.top, 24).padding(.bottom, 68)
+                .background(alignment: .bottom) { HomeWave().frame(height: 102) }
+                .background(StudyTheme.pale)
+
+                if let services = model.container {
+                    VStack(spacing: 0) {
+                        if let resume = resume {
+                            Button { launch = resume } label: {
+                                HomeRow(icon: "play.fill", title: "学習を続ける", detail: resume.title)
+                            }
+                        } else if due > 0 || model.reviews.hasActiveSession || model.grammarReviews.hasActiveSession || model.listeningReviewActive {
+                            NavigationLink { CurriculumReviewView(services: services) } label: {
+                                HomeRow(icon: "play.fill", title: "学習を続ける", detail: "今日の復習")
+                            }
+                        } else {
+                            NavigationLink { CurriculumLevelView(services: services, level: level) } label: {
+                                HomeRow(icon: "play.fill", title: "学習を始める", detail: level.japaneseName)
+                            }.disabled(!loaded)
                         }
-                    } else if due > 0 || model.reviews.hasActiveSession || model.grammarReviews.hasActiveSession || model.listeningReviewActive {
-                        NavigationLink("今日の復習に進む") { CurriculumReviewView(services:services) }.learningRow()
-                    } else {
-                        NavigationLink("\((profile?.level ?? .hangul).japaneseName)を学ぶ") { CurriculumLevelView(services:services,level:profile?.level ?? .hangul) }.learningRow()
+                        Divider()
+                        NavigationLink { CurriculumReviewView(services: services) } label: {
+                            HomeRow(icon: "calendar", title: "今日の復習", value: "\(due)項目")
+                        }
+                        Divider()
+                        NavigationLink { RecordsView() } label: {
+                            HomeRow(icon: "flame.fill", title: "連続学習", value: streak.map { "\($0)日" } ?? "—")
+                        }
                     }
-                } header: { Text("続きから").foregroundStyle(Color.primary).fixedSize(horizontal:false,vertical:true) }
-                Section {
+                    .buttonStyle(.plain)
+                    .background(Color(uiColor: .systemBackground), in: RoundedRectangle(cornerRadius: 10))
+                    .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(StudyTheme.border))
+                    .padding(.horizontal, 16).padding(.top, -20)
+
                     if model.reviews.due > 0 || model.reviews.hasActiveSession {
-                        Button { shortReview = true } label: {
-                            Text(model.reviews.hasActiveSession ? "短く復習 · 保存した続きから" : "短く復習 · \(preferences.value.amount.count)語")
-                                .font(.body).foregroundStyle(Color.primary).lineLimit(nil)
-                                .fixedSize(horizontal:false,vertical:true).frame(minHeight:44)
-                        }
+                        Button(model.reviews.hasActiveSession ? "短く復習 · 保存した続きから" : "短く復習 · \(preferences.value.amount.count)語") {
+                            shortReview = true
+                        }.frame(minHeight: 44)
                     }
-                    NavigationLink("\(due)項目 · 復習を確認") { CurriculumReviewView(services:services) }.learningRow()
-                    Text("復習と新しい学習は、どちらからでも始められます。").font(.footnote).foregroundStyle(Color.primary).fixedSize(horizontal:false,vertical:true)
-                } header: { Text("今日の復習").foregroundStyle(Color.primary).fixedSize(horizontal:false,vertical:true) }
-                Section {
-                    NavigationLink((profile?.level ?? .hangul).japaneseName) { CurriculumLevelView(services:services,level:profile?.level ?? .hangul) }.learningRow()
-                    NavigationLink("維持学習") { MaintenanceView(services:services) }.learningRow()
-                    NavigationLink("すべての学習段階") { CurriculumView(services:services) }.learningRow()
-                    NavigationLink("開始位置・レベル診断") { PlacementView(services:services) }.learningRow()
-                } header: { Text("現在のコース").foregroundStyle(Color.primary).fixedSize(horizontal:false,vertical:true) }
-            }
-            if let error = error { Text(error); Button("読み直す") { Task { await refresh() } }.tint(.primary) }
-        }.listStyle(.insetGrouped).navigationTitle("学ぶ").navigationBarTitleDisplayMode(.inline)
+                    let shortcutLayout = typeSize >= .xLarge
+                        ? AnyLayout(VStackLayout(spacing: 4))
+                        : AnyLayout(HStackLayout(spacing: 12))
+                    shortcutLayout { shortcuts(services) }
+                        .tint(StudyTheme.dark).padding(.horizontal, 12).padding(.vertical, 8)
+                }
+                if let error {
+                    Text(error)
+                    Button("読み直す") { Task { await refresh() } }.frame(minHeight: 44)
+                }
+            }.foregroundStyle(StudyTheme.ink)
+        }.background(StudyTheme.pale.ignoresSafeArea())
+        .toolbar(.hidden, for: .navigationBar)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            VStack(spacing: 0) {
+                HStack {
+                    Text("Hangul Study").font(.title2.bold())
+                        .foregroundStyle(StudyTheme.ink).accessibilityAddTraits(.isHeader)
+                    Spacer(minLength: 8)
+                    NavigationLink { SettingsView() } label: {
+                        Image(systemName: "gearshape").font(.title3).frame(width: 44, height: 44)
+                    }.accessibilityLabel("設定")
+                }.padding(.horizontal, 18).padding(.vertical, 4)
+                Divider()
+            }.background(Color(uiColor: .systemBackground))
+        }
             .task { await refresh() }
             .fullScreenCover(isPresented:$shortReview,onDismiss:{Task { await refresh() }}) {
                 if let services = model.container { ReviewSessionView(services:services,sessionLimit:preferences.value.amount.count) }
@@ -68,13 +99,66 @@ struct LearnView: View {
                 if let services = model.container { CurriculumResumeView(services:services,route:route) }
             }
     }
+    @ViewBuilder private func shortcuts(_ services: AppContainer) -> some View {
+        NavigationLink("学習コース") { CurriculumView(services: services) }
+            .font(.subheadline).frame(minHeight: 44).fixedSize(horizontal: false, vertical: true)
+        NavigationLink("開始位置・レベル診断") { PlacementView(services: services) }
+            .font(.subheadline).frame(minHeight: 44).fixedSize(horizontal: false, vertical: true)
+        NavigationLink("維持学習") { MaintenanceView(services: services) }
+            .font(.subheadline).frame(minHeight: 44).fixedSize(horizontal: false, vertical: true)
+    }
+
     private func refresh() async {
         await model.refreshSummary()
         guard let services = model.container else { return }
         do {
             profile = try await services.progress.curriculumProfile()
             resume = try await services.progress.curriculumResume()
+            streak = try await services.progress.statistics(now: Date(), timeZone: .current).consecutiveDays
             loaded = true; error = nil
         } catch { self.error = LearningErrorMessage.message(for: error) }
+    }
+}
+
+private struct HomeRow: View {
+    let icon: String
+    let title: String
+    var detail: String? = nil
+    var value: String? = nil
+
+    var body: some View {
+        HStack(spacing: 14) {
+            Image(systemName: icon).font(.title2)
+                .foregroundStyle(icon == "flame.fill" ? Color.orange : StudyTheme.primary)
+                .frame(width: 32).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).font(.headline)
+                if let detail { Text(detail).font(.subheadline).foregroundStyle(StudyTheme.secondary) }
+            }
+            Spacer(minLength: 0)
+            if let value { Text(value).font(.headline).monospacedDigit() }
+            Image(systemName: "chevron.right").font(.footnote.bold()).accessibilityHidden(true)
+        }.padding(.horizontal, 18).padding(.vertical, 14).frame(minHeight: 76)
+            .contentShape(Rectangle()).accessibilityElement(children: .combine)
+    }
+}
+
+private struct HomeWave: View {
+    var body: some View {
+        Canvas { context, size in
+            let width = size.width
+            for (index, opacity) in [0.18, 0.24, 0.32].enumerated() {
+                var wave = Path()
+                let y = CGFloat(index) * 16
+                wave.move(to: CGPoint(x: 0, y: 40 + y))
+                wave.addCurve(to: CGPoint(x: width, y: y),
+                              control1: CGPoint(x: width * 0.35, y: 8 + y),
+                              control2: CGPoint(x: width * 0.56, y: 112 - y))
+                wave.addLine(to: CGPoint(x: width, y: size.height))
+                wave.addLine(to: CGPoint(x: 0, y: size.height))
+                wave.closeSubpath()
+                context.fill(wave, with: .color(StudyTheme.accent.opacity(opacity)))
+            }
+        }.accessibilityHidden(true)
     }
 }

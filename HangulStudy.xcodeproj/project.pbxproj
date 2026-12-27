@@ -545,6 +545,12 @@
 			"path" = "Tests/VocabularyPassTests.swift";
 			"sourceTree" = "SOURCE_ROOT";
 		};
+		"8118A7DBBE9BB3DCF788EC48" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "Tests/UI/RemakeJourneyTests.swift";
+			"sourceTree" = "SOURCE_ROOT";
+		};
 		"2FC0BA922B6A60499716FF96" = {
 			"isa" = "PBXFileReference";
 			"lastKnownFileType" = "sourcecode.swift";
@@ -894,6 +900,7 @@
 				"2A950DDC1C686834F679BD6D",
 				"FC4AB581912FA9A828C80189",
 				"1BEB4B7419F0E32A49F6F051",
+				"8118A7DBBE9BB3DCF788EC48",
 				"2FC0BA922B6A60499716FF96",
 			);
 			"name" = "Tests";
@@ -1522,6 +1529,10 @@
 			);
 			"runOnlyForDeploymentPostprocessing" = "0";
 		};
+		"37FF70FD7FCDF613B8D49893" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "8118A7DBBE9BB3DCF788EC48";
+		};
 		"F12E6EE54C94F742C51B1229" = {
 			"isa" = "PBXBuildFile";
 			"fileRef" = "2FC0BA922B6A60499716FF96";
@@ -1530,6 +1541,7 @@
 			"isa" = "PBXSourcesBuildPhase";
 			"buildActionMask" = "2147483647";
 			"files" = (
+				"37FF70FD7FCDF613B8D49893",
 				"F12E6EE54C94F742C51B1229",
 			);
 			"runOnlyForDeploymentPostprocessing" = "0";

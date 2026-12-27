@@ -23,7 +23,7 @@ struct LookupView: View {
                     .scrollDismissesKeyboard(.interactively)
                     .task(id:model.term) { await model.search(services:services) }
             }
-        }.navigationTitle("調べる").navigationBarTitleDisplayMode(.inline)
+        }.navigationTitle("検索").navigationBarTitleDisplayMode(.inline)
     }
     private func results(_ services: AppContainer) -> some View {
         List {

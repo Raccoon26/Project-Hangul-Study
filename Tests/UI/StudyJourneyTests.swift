@@ -12,7 +12,7 @@ final class StudyJourneyTests: XCTestCase {
         await MainActor.run {
         continueAfterFailure = false
         app.launch()
-        XCTAssertTrue(app.tabBars.buttons["学ぶ"].waitForExistence(timeout:30))
+        XCTAssertTrue(app.tabBars.buttons["ホーム"].waitForExistence(timeout:30))
         }
     }
     override func tearDown() async throws {
@@ -78,12 +78,21 @@ final class StudyJourneyTests: XCTestCase {
         let end = app.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:above ? 0.7 : 0.4))
         start.press(forDuration:0.05,thenDragTo:end)
     }
+    private func openSettings() {
+        let home = app.tabBars.buttons["ホーム"]
+        XCTAssertTrue(home.waitForExistence(timeout: 30))
+        home.tap()
+        tap("設定")
+        XCTAssertTrue(app.navigationBars["設定"].waitForExistence(timeout: 10))
+    }
     private func level(_ title: String) {
         app.terminate(); app.launch()
-        XCTAssertTrue(app.tabBars.buttons["学ぶ"].waitForExistence(timeout:30))
-        tap("すべての学習段階")
+        XCTAssertTrue(app.tabBars.buttons["ホーム"].waitForExistence(timeout:30))
+        app.tabBars.buttons["学習"].tap()
         XCTAssertTrue(app.navigationBars["学習コース"].waitForExistence(timeout:10))
-        let row = app.collectionViews.buttons[title]
+        let row = app.collectionViews.buttons.matching(
+            NSPredicate(format: "label BEGINSWITH %@", title)
+        ).firstMatch
         for _ in 0..<40 { if row.exists && row.isHittable { break }; scrollToward(row) }
         XCTAssertTrue(row.waitForExistence(timeout:10)); row.tap()
         XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout:10))
@@ -178,8 +187,8 @@ final class StudyJourneyTests: XCTestCase {
         }
         XCTAssertTrue(app.staticTexts["完了"].waitForExistence(timeout:10))
         app.terminate(); app.launch()
-        XCTAssertTrue(app.tabBars.buttons["学ぶ"].waitForExistence(timeout:30))
-        tap("すべての学習段階"); tap(name)
+        XCTAssertTrue(app.tabBars.buttons["ホーム"].waitForExistence(timeout:30))
+        level(name)
         let completed = app.buttons.matching(NSPredicate(format:"label CONTAINS %@ AND label CONTAINS %@",title,"完了")).firstMatch
         for _ in 0..<12 { if completed.exists { break }; app.swipeUp() }
         XCTAssertTrue(completed.exists,"Completed lesson must persist after cold launch")
@@ -195,15 +204,15 @@ final class StudyJourneyTests: XCTestCase {
         tap("次へ")
         let before = app.staticTexts.matching(NSPredicate(format:"label CONTAINS %@"," / ")).allElementsBoundByIndex.map(\.label)
         app.terminate(); app.launch()
-        XCTAssertTrue(app.tabBars.buttons["学ぶ"].waitForExistence(timeout:30))
-        tap("文字・発音の続き")
+        XCTAssertTrue(app.tabBars.buttons["ホーム"].waitForExistence(timeout:30))
+        tap("文字・発音の続き", contains:true)
         XCTAssertTrue(app.staticTexts["母音"].waitForExistence(timeout:10))
         let after = app.staticTexts.matching(NSPredicate(format:"label CONTAINS %@"," / ")).allElementsBoundByIndex.map(\.label)
         XCTAssertEqual(before,after)
         XCTAssertFalse(app.buttons["意味を見る"].exists)
     }
     func test02SearchDictionaryFavoriteAndSettingsPersist() throws {
-        app.tabBars.buttons["調べる"].tap()
+        app.tabBars.buttons["検索"].tap()
         let search = searchInput
         XCTAssertTrue(search.waitForExistence(timeout:10)); search.tap(); search.typeText("시작되다\n")
         tap("시작되다",contains:true)
@@ -213,20 +222,21 @@ final class StudyJourneyTests: XCTestCase {
         if app.buttons["保存する"].exists { tap("保存する") }
         XCTAssertTrue(app.buttons["保存を解除"].waitForExistence(timeout:10))
         app.terminate(); app.launch()
-        XCTAssertTrue(app.tabBars.buttons["調べる"].waitForExistence(timeout:30))
-        app.tabBars.buttons["調べる"].tap(); tap("保存した項目・苦手な項目")
+        XCTAssertTrue(app.tabBars.buttons["検索"].waitForExistence(timeout:30))
+        app.tabBars.buttons["検索"].tap(); tap("保存した項目・苦手な項目")
         tap("시작되다",contains:true)
         XCTAssertTrue(app.buttons["保存を解除"].waitForExistence(timeout:10),"The saved entry must reopen with its persisted favorite state")
-        app.tabBars.buttons["設定"].tap(); tap("新しく始める復習の量",contains:true)
+        openSettings()
+        tap("新しく始める復習の量",contains:true)
         tap("多め · 20語")
         app.terminate(); app.launch()
-        XCTAssertTrue(app.tabBars.buttons["設定"].waitForExistence(timeout:30))
-        app.tabBars.buttons["設定"].tap()
+
+        openSettings()
         XCTAssertTrue(app.buttons.matching(NSPredicate(format:"label CONTAINS %@","20語")).firstMatch.waitForExistence(timeout:10))
         let settings = XCTAttachment(screenshot:app.screenshot())
         settings.name = "Persisted review amount and readable settings"; settings.lifetime = .keepAlways; add(settings)
         app.terminate(); app.launch()
-        XCTAssertTrue(app.tabBars.buttons["調べる"].waitForExistence(timeout:30)); app.tabBars.buttons["調べる"].tap()
+        XCTAssertTrue(app.tabBars.buttons["検索"].waitForExistence(timeout:30)); app.tabBars.buttons["検索"].tap()
         let colorSearch = searchInput
         XCTAssertTrue(colorSearch.waitForExistence(timeout:10)); colorSearch.tap(); colorSearch.typeText("파랗다\n")
         tap("파랗다",contains:true); tap("主な活用")
@@ -239,25 +249,25 @@ final class StudyJourneyTests: XCTestCase {
         try completeLesson(level:"入門",title:"鼻へつながる・鼻音化",id:"a24aaa34-4cef-4ad2-a928-d5b554a2e35c")
     }
     func test04VocabularyRoundCompletionAndMidSessionResume() throws {
-        level("入門"); tap("単語 · 小さなセットで回読"); tap("新しいセットを始める")
+        level("入門"); tap("単語 · 小さなセットで回読"); tap("次のセットを始める")
         XCTAssertTrue(app.buttons["意味を見る"].waitForExistence(timeout:10))
         XCTAssertGreaterThan(app.staticTexts.matching(NSPredicate(format:"label MATCHES %@",".*[가-힣].*")).count,0)
         for index in 0..<20 {
             XCTAssertTrue(app.staticTexts["\(index+1) / 20"].waitForExistence(timeout:10))
-            tap("意味を見る"); tap(index == 0 ? "覚える" : "覚えてる")
+            tap("意味を見る"); tap(index == 0 ? "まだ覚えていない" : "覚えている")
             if index == 3 {
                 app.terminate(); app.launch()
-                XCTAssertTrue(app.tabBars.buttons["学ぶ"].waitForExistence(timeout:30))
-                tap("単語の続き")
+                XCTAssertTrue(app.tabBars.buttons["ホーム"].waitForExistence(timeout:30))
+                tap("単語の続き", contains:true)
                 XCTAssertTrue(app.staticTexts["5 / 20"].waitForExistence(timeout:10))
                 XCTAssertTrue(app.buttons["意味を見る"].exists)
                 XCTAssertTrue(app.buttons["学習を閉じる。保存した位置から再開できます"].exists)
                 XCTAssertFalse(app.navigationBars.buttons["閉じる"].exists,"A resumed card must not gain a second close bar above its own header")
             }
         }
-        XCTAssertTrue(app.staticTexts["次は1語"].waitForExistence(timeout:10))
-        tap("2周目へ"); tap("意味を見る"); tap("覚えてる")
-        XCTAssertTrue(app.staticTexts["完了"].waitForExistence(timeout:10))
+        XCTAssertTrue(app.staticTexts["まだ覚えていない  1語"].waitForExistence(timeout:10))
+        tap("2周目へ"); tap("意味を見る"); tap("覚えている")
+        XCTAssertTrue(app.staticTexts["学習完了！"].waitForExistence(timeout:10))
         app.terminate(); app.launch()
         XCTAssertTrue(app.tabBars.buttons["記録"].waitForExistence(timeout:30)); app.tabBars.buttons["記録"].tap()
         XCTAssertFalse(app.staticTexts["データを開けませんでした"].exists)
@@ -283,7 +293,7 @@ final class StudyJourneyTests: XCTestCase {
             }
             if index == 0 {
                 app.terminate(); app.launch()
-                XCTAssertTrue(app.tabBars.buttons["学ぶ"].waitForExistence(timeout:30)); tap("文法の続き")
+                XCTAssertTrue(app.tabBars.buttons["ホーム"].waitForExistence(timeout:30)); tap("文法の続き", contains:true)
                 XCTAssertTrue(app.buttons["覚えてる"].waitForExistence(timeout:10))
             }
             tap("覚えてる")
@@ -292,7 +302,7 @@ final class StudyJourneyTests: XCTestCase {
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format:"label CONTAINS %@","復習予定を保存しました")).firstMatch.exists)
     }
     func test06IrregularConjugationInputDraftColdResumeAndGrading() throws {
-        app.tabBars.buttons["調べる"].tap()
+        app.tabBars.buttons["検索"].tap()
         let search = searchInput
         XCTAssertTrue(search.waitForExistence(timeout:10)); search.tap(); search.typeText("걷다\n")
         tap("걷다",contains:true); tap("主な活用")
@@ -313,7 +323,7 @@ final class StudyJourneyTests: XCTestCase {
             if index == 0 {
                 replaceInput(String(answer.prefix(2)))
                 app.terminate(); app.launch()
-                XCTAssertTrue(app.tabBars.buttons["学ぶ"].waitForExistence(timeout:30)); tap("活用・入力の続き")
+                XCTAssertTrue(app.tabBars.buttons["ホーム"].waitForExistence(timeout:30)); tap("活用・入力の続き", contains:true)
                 XCTAssertTrue(input.waitForExistence(timeout:10)); XCTAssertEqual(input.value as? String,String(answer.prefix(2)))
             }
             replaceInput(answer)
@@ -365,7 +375,7 @@ final class StudyJourneyTests: XCTestCase {
             if q["task"] == "dictation" && !resumedDraft {
                 let prefix = String(korean.prefix(3)); replaceInput(prefix)
                 app.terminate(); app.launch()
-                XCTAssertTrue(app.tabBars.buttons["学ぶ"].waitForExistence(timeout:30)); tap("リスニングの続き")
+                XCTAssertTrue(app.tabBars.buttons["ホーム"].waitForExistence(timeout:30)); tap("リスニングの続き", contains:true)
                 XCTAssertTrue(input.waitForExistence(timeout:10)); XCTAssertEqual(input.value as? String,prefix)
                 XCTAssertFalse(app.buttons["答える"].isEnabled); resumedDraft = true
             }
@@ -424,7 +434,7 @@ final class StudyJourneyTests: XCTestCase {
                 let finished = XCTNSPredicateExpectation(predicate:NSPredicate(format:"enabled == false"),object:app.buttons["停止"])
                 XCTAssertEqual(XCTWaiter.wait(for:[finished],timeout:40),.completed)
                 app.terminate(); app.launch()
-                XCTAssertTrue(app.tabBars.buttons["学ぶ"].waitForExistence(timeout:30)); tap("リスニングの続き")
+                XCTAssertTrue(app.tabBars.buttons["ホーム"].waitForExistence(timeout:30)); tap("リスニングの続き", contains:true)
                 XCTAssertTrue(app.staticTexts["韓国語の原文："+korean].waitForExistence(timeout:10))
                 XCTAssertTrue(app.staticTexts["✓ 正解"].exists)
                 if let point = q["learning_point_ja"] { XCTAssertTrue(app.staticTexts[point].exists) }
@@ -460,7 +470,7 @@ final class StudyJourneyTests: XCTestCase {
         tap("予定された復習をする")
         XCTAssertFalse(app.staticTexts["データを開けませんでした"].exists)
         app.terminate(); app.launch()
-        XCTAssertTrue(app.tabBars.buttons["設定"].waitForExistence(timeout:30)); app.tabBars.buttons["設定"].tap()
+        openSettings()
         tap("広告を削除・購入を復元")
         XCTAssertTrue(app.navigationBars["広告を削除"].waitForExistence(timeout:10))
         let restore = app.buttons["購入を復元"]
@@ -509,10 +519,10 @@ final class StudyJourneyTests: XCTestCase {
         try audit(last:app.staticTexts["curriculum-progress-note"])
     }
     func test15PushedDictionaryActionHasVisibleText() throws {
-        let lookupTab = app.tabBars.buttons["調べる"]
+        let lookupTab = app.tabBars.buttons["検索"]
         XCTAssertTrue(lookupTab.waitForExistence(timeout:10))
         lookupTab.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.5)).tap()
-        XCTAssertTrue(app.navigationBars["調べる"].waitForExistence(timeout:10))
+        XCTAssertTrue(app.navigationBars["検索"].waitForExistence(timeout:10))
         let search = searchInput
         XCTAssertTrue(search.waitForExistence(timeout:10)); search.tap(); search.typeText("걷다\n")
         tap("걷다",contains:true)
@@ -543,7 +553,7 @@ final class StudyJourneyTests: XCTestCase {
         XCTAssertGreaterThan(high-low,0.20,"The visible label must differ from the button fill; white-on-white is unreadable")
     }
     func test11SearchSubmitDismissesKeyboardWithoutClearingResults() throws {
-        app.tabBars.buttons["調べる"].tap()
+        app.tabBars.buttons["検索"].tap()
         let search = searchInput
         XCTAssertTrue(search.waitForExistence(timeout:10)); search.tap(); search.typeText("시작되다\n")
         let hidden = XCTNSPredicateExpectation(predicate:NSPredicate(format:"exists == false"),object:app.keyboards.firstMatch)
@@ -609,7 +619,7 @@ final class StudyJourneyTests: XCTestCase {
         let options = XCTMeasureOptions(); options.iterationCount = 3
         measure(metrics:[XCTApplicationLaunchMetric(waitUntilResponsive:true),XCTMemoryMetric(application:app),XCTCPUMetric(application:app)],options:options) {
             app.terminate(); app.launch()
-            XCTAssertTrue(app.tabBars.buttons["学ぶ"].waitForExistence(timeout:30))
+            XCTAssertTrue(app.tabBars.buttons["ホーム"].waitForExistence(timeout:30))
             XCTAssertFalse(app.staticTexts["データを開けませんでした"].exists)
         }
     }
@@ -617,13 +627,17 @@ final class StudyJourneyTests: XCTestCase {
         // Record every issue; do not filter or accept any audit category.
         continueAfterFailure = true
         defer { continueAfterFailure = false }
-        for title in ["調べる","記録","設定"] {
-            app.tabBars.buttons[title].tap()
+        for title in ["検索","記録","設定"] {
+            if title == "設定" {
+                openSettings()
+            } else {
+                app.tabBars.buttons[title].tap()
+            }
             XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout:10))
             try XCTContext.runActivity(named:"Accessibility: "+title) { _ in
                 let last: XCUIElement
                 switch title {
-                case "調べる": last = app.buttons["最近見た項目"]
+                case "検索": last = app.buttons["最近見た項目"]
                 case "記録": last = app.staticTexts["statistics-note"]
                 default: last = app.staticTexts["settings-content-version"]
                 }
