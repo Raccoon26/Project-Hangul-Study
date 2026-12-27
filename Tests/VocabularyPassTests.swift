@@ -193,6 +193,24 @@ final class VocabularyPassTests: XCTestCase {
         let word = try await updatedContent.vocabularyCard(id: try XCTUnwrap(resumed.currentID))
         XCTAssertEqual(word.id, started.currentID)
     }
+    func testFiftyWordChapterAllocatesBoundedDisjointPartsAcrossReopen() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let contentURL = try XCTUnwrap(Bundle.main.url(forResource: "content", withExtension: "sqlite"))
+        let content = try SQLiteContentRepository(url: contentURL, allowFixture: false)
+        let progress = try repository(at: directory)
+        let catalog = VocabularySetCatalog(content: content, progress: progress)
+        let first = try await catalog.createChapterPart(level: .intro)
+        let second = try await catalog.createChapterPart(level: .intro)
+        let reopened = try repository(at: directory)
+        let next = VocabularySetCatalog(content: content, progress: reopened)
+        let third = try await next.createChapterPart(level: .intro)
+        let fourth = try await next.createChapterPart(level: .intro)
+        let parts = [first, second, third, fourth]
+        XCTAssertEqual(parts.map { $0.vocabularyIDs.count }, [20, 20, 10, 20])
+        XCTAssertEqual(Set(parts.flatMap { $0.vocabularyIDs }).count, 70)
+    }
     func testProductionCatalogAllocatesDisjointSetsAndReadsRealMeaningsExamplesNotes() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
