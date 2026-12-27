@@ -86,6 +86,42 @@ final class RemakeJourneyTests: XCTestCase {
         snap("NextCard")
     }
 
+#if compiler(>=6.4)
+    @available(iOS 27.0, *)
+    func testVoiceOverHomeTraversal() throws {
+        continueAfterFailure = false
+        app.launchArguments = ["-AppleLanguages", "(ja)", "-AppleLocale", "ja_JP"]
+        app.launch()
+        XCTAssertTrue(app.buttons["設定"].waitForExistence(timeout: 60))
+        let voice = XCUIDevice.shared.voiceOverService
+        let originallyEnabled = voice.isEnabled
+        if !originallyEnabled { try voice.enable() }
+        defer {
+            if !originallyEnabled {
+                XCTAssertNoThrow(try voice.disable())
+            }
+        }
+        XCTAssertTrue(voice.isEnabled)
+        var speech = [String]()
+        let targets = ["設定", "今日の復習", "連続学習", "学習", "検索", "記録"]
+        for _ in 0..<40 {
+            let output = try voice.moveForward()
+            speech.append(output.utterance)
+            if targets.allSatisfy({ speech.joined(separator: "\n").contains($0) }) { break }
+        }
+        let transcript = XCTAttachment(string: speech.joined(separator: "\n"))
+        transcript.name = "VoiceOver Home"
+        transcript.lifetime = .keepAlways
+        add(transcript)
+        for target in targets {
+            XCTAssertTrue(speech.contains { $0.contains(target) }, target)
+        }
+        let previous = try voice.moveBackward()
+        XCTAssertFalse(previous.utterance.isEmpty)
+        snap("VoiceOver focus")
+    }
+#endif
+
     func testNavigation() throws {
         continueAfterFailure = false
         app.launchArguments = ["-AppleLanguages", "(ja)", "-AppleLocale", "ja_JP"]

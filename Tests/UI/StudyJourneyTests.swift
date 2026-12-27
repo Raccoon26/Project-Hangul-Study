@@ -199,7 +199,7 @@ final class StudyJourneyTests: XCTestCase {
         tap("韓国語は初めて"); tap("この位置を保存")
         XCTAssertTrue(app.buttons["保存しました"].waitForExistence(timeout:10))
         tap("ここから始める：ハングル")
-        tap("基本母音①")
+        tap("第2章、基本母音①")
         XCTAssertTrue(app.staticTexts["母音"].waitForExistence(timeout:10))
         tap("次へ")
         let before = app.staticTexts.matching(NSPredicate(format:"label CONTAINS %@"," / ")).allElementsBoundByIndex.map(\.label)

@@ -32,6 +32,9 @@ struct LookupView: View {
                 // Search and cancellation still use the shared query model.
                 TextField("検索",text:searchText,prompt:Text("検索").foregroundColor(.primary),axis:.vertical)
                     .textFieldStyle(.roundedBorder).font(.body).focused($searchFocused)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                    .onTapGesture { searchFocused = true }
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
                     .submitLabel(.search).onSubmit { searchFocused = false }
                     .accessibilityIdentifier("dictionary-search")
