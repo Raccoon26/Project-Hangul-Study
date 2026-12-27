@@ -46,10 +46,19 @@ final class StudyJourneyTests: XCTestCase {
         }
         return fullyVisible(target)
     }
+    private func viewportTop(for target: XCUIElement) -> CGFloat {
+        let navigation = app.navigationBars.firstMatch
+        if navigation.exists { return navigation.frame.maxY }
+        let settings = app.buttons["設定"].firstMatch
+        guard settings.exists && settings.isHittable else { return app.frame.minY }
+        // The gear is inside the pinned header. Only rows below it can be
+        // obscured by that header when the home view scrolls.
+        return target.exists && target.frame == settings.frame ? settings.frame.minY : settings.frame.maxY
+    }
     private func fullyVisible(_ target: XCUIElement) -> Bool {
         guard target.exists, target.isHittable else { return false }
         let frame = target.frame
-        let top = app.navigationBars.firstMatch.exists ? app.navigationBars.firstMatch.frame.maxY : app.frame.minY
+        let top = viewportTop(for: target)
         var bottom = app.frame.maxY
         let sameLabel = NSPredicate(format:"label == %@",target.label)
         let inScroll = app.scrollViews.buttons.matching(sameLabel).firstMatch.exists
@@ -73,7 +82,7 @@ final class StudyJourneyTests: XCTestCase {
     private func scrollToward(_ target: XCUIElement, alignEnd: Bool = false) {
         // A full-screen swipe can jump past a short row at accessibility sizes.
         // Use a bounded drag and reverse direction if its frame is above us.
-        let above = target.exists && (alignEnd ? target.frame.maxY < app.navigationBars.firstMatch.frame.maxY+44 : target.frame.midY < app.frame.midY)
+        let above = target.exists && (alignEnd ? target.frame.maxY < viewportTop(for: target)+44 : target.frame.midY < app.frame.midY)
         let start = app.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:above ? 0.4 : 0.7))
         let end = app.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:above ? 0.7 : 0.4))
         start.press(forDuration:0.05,thenDragTo:end)
@@ -249,12 +258,24 @@ final class StudyJourneyTests: XCTestCase {
         try completeLesson(level:"入門",title:"鼻へつながる・鼻音化",id:"a24aaa34-4cef-4ad2-a928-d5b554a2e35c")
     }
     func test04VocabularyRoundCompletionAndMidSessionResume() throws {
+        func revealAndGrade(_ choice: String) {
+            tap("意味を見る")
+            // The grade controls also exist before reveal. Wait for the
+            // persisted reveal and the replacement of the bottom action row.
+            let ready = XCTNSPredicateExpectation(
+                predicate: NSPredicate(format: "exists == true AND enabled == true"),
+                object: app.buttons[choice]
+            )
+            XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed)
+            XCTAssertFalse(app.buttons["意味を見る"].exists)
+            tap(choice)
+        }
         level("入門"); tap("単語 · 小さなセットで回読"); tap("次のセットを始める")
         XCTAssertTrue(app.buttons["意味を見る"].waitForExistence(timeout:10))
         XCTAssertGreaterThan(app.staticTexts.matching(NSPredicate(format:"label MATCHES %@",".*[가-힣].*")).count,0)
         for index in 0..<20 {
             XCTAssertTrue(app.staticTexts["\(index+1) / 20"].waitForExistence(timeout:10))
-            tap("意味を見る"); tap(index == 0 ? "まだ覚えていない" : "覚えている")
+            revealAndGrade(index == 0 ? "まだ覚えていない" : "覚えている")
             if index == 3 {
                 app.terminate(); app.launch()
                 XCTAssertTrue(app.tabBars.buttons["ホーム"].waitForExistence(timeout:30))
@@ -266,7 +287,7 @@ final class StudyJourneyTests: XCTestCase {
             }
         }
         XCTAssertTrue(app.staticTexts["まだ覚えていない  1語"].waitForExistence(timeout:10))
-        tap("2周目へ"); tap("意味を見る"); tap("覚えている")
+        tap("2周目へ"); revealAndGrade("覚えている")
         XCTAssertTrue(app.staticTexts["学習完了！"].waitForExistence(timeout:10))
         app.terminate(); app.launch()
         XCTAssertTrue(app.tabBars.buttons["記録"].waitForExistence(timeout:30)); app.tabBars.buttons["記録"].tap()
@@ -499,7 +520,7 @@ final class StudyJourneyTests: XCTestCase {
         // prevents a blank overscroll viewport from being mistaken for an audit.
         var aligned = false
         for _ in 0..<60 {
-            let top = app.navigationBars.firstMatch.frame.maxY
+            let top = viewportTop(for: last)
             let tabs = app.tabBars.firstMatch
             // A pushed screen can hide its tab bar. An absent/zero frame is not
             // a viewport boundary at y=0; align against the real screen instead.

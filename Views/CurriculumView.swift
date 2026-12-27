@@ -95,13 +95,25 @@ struct CurriculumLevelView: View {
                 Section {
                     if count("vocabulary") > 0 { NavigationLink("単語 · 小さなセットで回読") { VocabularyStudySetsView(services:services,level:level) }.learningRow().accessibilityIdentifier("course.words") }
                     if count("grammar") > 0 { NavigationLink("文法 · 意味と使い方") { GrammarCatalogView(services:services,level:level) }.learningRow() }
-                    if count("vocabulary") > 0 { NavigationLink("活用・入力練習") { ProductionCatalogView(services:services,level:level) }.learningRow() }
-                    if count("listening") > 0 { NavigationLink("リスニング・書き取り") { ListeningBatchView(services:services,level:level) }.learningRow() }
-                    NavigationLink("今日の復習 · 全段階") { CurriculumReviewView(services:services) }.learningRow()
+                    if count("vocabulary") > 0 {
+                        NavigationLink { ProductionCatalogView(services:services,level:level) } label: {
+                            Text("活用・入力練習").learningRow()
+                        }
+                    }
+                    if count("listening") > 0 {
+                        NavigationLink { ListeningBatchView(services:services,level:level) } label: {
+                            Text("リスニング・書き取り").learningRow()
+                        }
+                    }
+                    NavigationLink { CurriculumReviewView(services:services) } label: {
+                        Text("今日の復習 · 全段階").learningRow()
+                    }
                 } header: { Text("学ぶ").foregroundStyle(Color.primary).fixedSize(horizontal:false,vertical:true) }
                 if let next = nextLesson {
                     Section {
-                        Button(next.course.lessons[next.index].title) { launch = next }.frame(minHeight:44)
+                        Button { launch = next } label: {
+                            Text(next.course.lessons[next.index].title).learningRow().frame(minHeight: 44)
+                        }
                     } header: { Text("次のレッスン").foregroundStyle(Color.primary).fixedSize(horizontal:false,vertical:true) }
                 }
                 ForEach(courses) { course in
@@ -147,7 +159,10 @@ struct CurriculumLevelView: View {
                 }
             }
             if let error = error { Text(error); Button("読み直す") { Task { await load() } } }
-        }.navigationTitle(level.japaneseName).navigationBarTitleDisplayMode(.inline)
+        }
+        .toolbarBackground(Color(uiColor: .systemBackground), for: .tabBar)
+        .toolbarBackground(.visible, for: .tabBar)
+        .navigationTitle(level.japaneseName).navigationBarTitleDisplayMode(.inline)
             .task { await load() }
             .fullScreenCover(item:$launch,onDismiss:{ Task { await load() } }) { item in
                 LessonFlowView(services:services,course:item.course,start:item.index)

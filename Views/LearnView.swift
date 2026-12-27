@@ -66,6 +66,7 @@ struct LearnView: View {
                         ? AnyLayout(VStackLayout(spacing: 4))
                         : AnyLayout(HStackLayout(spacing: 12))
                     shortcutLayout { shortcuts(services) }
+                        .buttonStyle(HomeShortcutStyle())
                         .tint(StudyTheme.dark).padding(.horizontal, 12).padding(.vertical, 8)
                 }
                 if let error {
@@ -78,7 +79,7 @@ struct LearnView: View {
         .safeAreaInset(edge: .top, spacing: 0) {
             VStack(spacing: 0) {
                 HStack {
-                    Text("Hangul Study").font(.title2.bold())
+                    Text("Hangul Study").font(.title2.bold()).fixedSize(horizontal: false, vertical: true)
                         .foregroundStyle(StudyTheme.ink).accessibilityAddTraits(.isHeader)
                     Spacer(minLength: 8)
                     NavigationLink { SettingsView() } label: {
@@ -120,7 +121,18 @@ struct LearnView: View {
     }
 }
 
+private struct HomeShortcutStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(StudyTheme.dark)
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
+            .opacity(configuration.isPressed ? 0.7 : 1)
+    }
+}
+
 private struct HomeRow: View {
+    @Environment(\.dynamicTypeSize) private var textSize
     let icon: String
     let title: String
     var detail: String? = nil
@@ -132,11 +144,16 @@ private struct HomeRow: View {
                 .foregroundStyle(icon == "flame.fill" ? Color.orange : StudyTheme.primary)
                 .frame(width: 32).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
-                Text(title).font(.headline)
-                if let detail { Text(detail).font(.subheadline).foregroundStyle(StudyTheme.secondary) }
-            }
+                Text(title).font(.headline).lineLimit(nil)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.vertical, 2)
+                if let detail { Text(detail).font(.subheadline).foregroundStyle(StudyTheme.secondary).fixedSize(horizontal: false, vertical: true) }
+                if textSize.isAccessibilitySize, let value {
+                    Text(value).font(.headline).monospacedDigit().fixedSize(horizontal: false, vertical: true)
+                }
+            }.layoutPriority(1)
             Spacer(minLength: 0)
-            if let value { Text(value).font(.headline).monospacedDigit() }
+            if !textSize.isAccessibilitySize, let value { Text(value).font(.headline).monospacedDigit() }
             Image(systemName: "chevron.right").font(.footnote.bold()).accessibilityHidden(true)
         }.padding(.horizontal, 18).padding(.vertical, 14).frame(minHeight: 76)
             .contentShape(Rectangle()).accessibilityElement(children: .combine)

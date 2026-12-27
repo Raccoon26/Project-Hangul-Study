@@ -44,7 +44,11 @@ struct RecordsView: View {
                 Text("期間は現在の端末の時間帯で今日を含めて計算します。単語の表示・説明の確認・回答などを学習アクションとして数えます。自己評価は正答率に含みません。途中までの学習も保存されます。学習時間は計測していません。以前のバージョンの入力練習は、再入力も正答率に含まれる場合があります。").font(.footnote).foregroundStyle(Color.primary).fixedSize(horizontal:false,vertical:true).accessibilityIdentifier("statistics-note")
             }
             if let error = error { Text(error); Button("読み直す") { Task { await load() } } }
-        }.navigationTitle("記録").navigationBarTitleDisplayMode(.inline).task { await load() }
+        }
+        .listStyle(.insetGrouped)
+        .toolbarBackground(Color(uiColor: .systemBackground), for: .tabBar)
+        .toolbarBackground(.visible, for: .tabBar)
+        .navigationTitle("記録").navigationBarTitleDisplayMode(.inline).task { await load() }
             .onChange(of:phase) { if $0 == .active { Task { await load() } } }
             .onReceive(NotificationCenter.default.publisher(for:.NSCalendarDayChanged)) { _ in Task { await load() } }
             .onReceive(NotificationCenter.default.publisher(for:UIApplication.significantTimeChangeNotification)) { _ in Task { await load() } }
@@ -82,14 +86,21 @@ struct LearningValueRow: View {
         self.title = title; self.value = value; self.valueIdentifier = valueIdentifier
     }
     var body: some View {
-        // Preserve the same Text/AX identities while the arrangement changes.
-        let layout = dynamicTypeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment:.leading,spacing:8))
-            : AnyLayout(HStackLayout(alignment:.firstTextBaseline,spacing:16))
-        layout {
-            label.frame(maxWidth:.infinity,alignment:.leading)
-            number.frame(maxWidth:dynamicTypeSize.isAccessibilitySize ? .infinity : nil,alignment:.leading)
-        }.font(.body).foregroundStyle(Color.primary).fixedSize(horizontal:false,vertical:true)
+        ViewThatFits(in: .horizontal) {
+            if !dynamicTypeSize.isAccessibilitySize {
+                HStack(alignment: .firstTextBaseline, spacing: 16) {
+                    label.fixedSize()
+                    Spacer(minLength: 0)
+                    number.fixedSize()
+                }
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                label
+                number
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .font(.body).foregroundStyle(Color.primary)
     }
     private var label: some View { Text(title).fixedSize(horizontal:false,vertical:true) }
     private var number: some View {

@@ -37,7 +37,10 @@ struct SettingsView: View {
                 LearningValueRow("教材バージョン",value:String(model.container?.metadata.contentVersion ?? 0),valueIdentifier:"settings-content-version")
                 if model.container?.metadata.isFixture == true { FixtureNotice() }
             } header: { Text("データ").foregroundStyle(Color.primary).fixedSize(horizontal:false,vertical:true) }
-        }.navigationTitle("設定").navigationBarTitleDisplayMode(.inline)
+        }
+        .toolbarBackground(Color(uiColor: .systemBackground), for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar)
+        .navigationTitle("設定").navigationBarTitleDisplayMode(.inline)
             .task { await preferences.reconcile() }
             .onChange(of:phase) { if $0 == .active { Task { await preferences.reconcile() } } }
     }
