@@ -47,7 +47,7 @@ final class VocabularyStudyViewModel: ObservableObject {
             let existing = try await services.progress.vocabularySets(level: set.level, after: set.number, limit: 1)
             let next: VocabularyStudySet
             if let first = existing.first { next = first }
-            else { next = try await VocabularySetCatalog(content: services.content, progress: services.progress).createNext(level: set.level) }
+            else { next = try await VocabularySetCatalog(content: services.content, progress: services.progress).createChapterPart(level: set.level) }
             set = next; card = nil; session = nil
             session = try await services.progress.beginVocabularySet(set.id, contentVersion: services.metadata.contentVersion, restart: false)
             try await loadCard()

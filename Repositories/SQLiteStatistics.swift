@@ -40,7 +40,20 @@ extension SQLiteProgressRepository {
             """,[.text(StepReviewScheduler.algorithm),.integer(Int64(StepReviewScheduler.version))])
             let word = try states.first { try $0.text("skill") == "vocabulary" }
             let grammar = try states.first { try $0.text("skill") == "grammar" }
-            return LearningStatistics(windows:windows,seenWords:try row?.integer("seen") ?? 0,passedWords:try row?.integer("passed") ?? 0,
+            var days = 0
+            // Walk local calendar days, including DST boundaries, until the first gap.
+            while true {
+                let start = StatisticsCalendar.start(days: days + 1, now: now, timeZone: timeZone)
+                let end = days == 0 ? now : StatisticsCalendar.start(days: days, now: now, timeZone: timeZone)
+                let comparison = days == 0 ? "<=" : "<"
+                let activity = try db.query("""
+                    SELECT 1 FROM study_events WHERE outcome != 'skipped'
+                    AND occurred_at >= ? AND occurred_at \(comparison) ? LIMIT 1
+                    """, [.real(start.timeIntervalSince1970), .real(end.timeIntervalSince1970)])
+                guard !activity.isEmpty, start < end || days == 0 else { break }
+                days += 1
+            }
+            return LearningStatistics(consecutiveDays: days, windows:windows,seenWords:try row?.integer("seen") ?? 0,passedWords:try row?.integer("passed") ?? 0,
                 reviewingWords:try word?.integer("learning") ?? 0,stableWords:try word?.integer("stable") ?? 0,studiedGrammar:try row?.integer("grammar") ?? 0,
                 reviewingGrammar:try grammar?.integer("learning") ?? 0,stableGrammar:try grammar?.integer("stable") ?? 0)
         }

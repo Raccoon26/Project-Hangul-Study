@@ -44,7 +44,7 @@ struct RecordsView: View {
                 Text("期間は現在の端末の時間帯で今日を含めて計算します。単語の表示・説明の確認・回答などを学習アクションとして数えます。自己評価は正答率に含みません。途中までの学習も保存されます。学習時間は計測していません。以前のバージョンの入力練習は、再入力も正答率に含まれる場合があります。").font(.footnote).foregroundStyle(.secondary)
             }
             if let error = error { Text(error); Button("読み直す") { Task { await load() } } }
-        }.navigationTitle("記録").task { await load() }
+        }.navigationTitle("記録").navigationBarTitleDisplayMode(.inline).task { await load() }
             .onChange(of:phase) { if $0 == .active { Task { await load() } } }
             .onReceive(NotificationCenter.default.publisher(for:.NSCalendarDayChanged)) { _ in Task { await load() } }
             .onReceive(NotificationCenter.default.publisher(for:UIApplication.significantTimeChangeNotification)) { _ in Task { await load() } }

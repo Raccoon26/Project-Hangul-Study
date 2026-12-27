@@ -18,6 +18,7 @@ struct ActivityWindow: Identifiable, Sendable {
     }
 }
 struct LearningStatistics: Sendable {
+    let consecutiveDays: Int
     let windows: [ActivityWindow]
     let seenWords: Int
     let passedWords: Int
