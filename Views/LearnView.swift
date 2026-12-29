@@ -143,19 +143,23 @@ private struct HomeRow: View {
             Image(systemName: icon).font(.title2)
                 .foregroundStyle(icon == "flame.fill" ? Color.orange : StudyTheme.primary)
                 .frame(width: 32).accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title).font(.headline).lineLimit(nil)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.vertical, 2)
-                if let detail { Text(detail).font(.subheadline).foregroundStyle(StudyTheme.secondary).fixedSize(horizontal: false, vertical: true) }
-                if textSize.isAccessibilitySize, let value {
-                    Text(value).font(.headline).monospacedDigit().fixedSize(horizontal: false, vertical: true)
+            let layout = textSize >= .xxLarge
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+                : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
+            layout {
+                VStack(alignment: .leading, spacing: 4) {
+                    StudyLabel(text: title, style: .headline)
+                    if let detail {
+                        StudyLabel(text: detail, style: .subheadline, color: StudyTheme.secondary)
+                    }
                 }
-            }.layoutPriority(1)
-            Spacer(minLength: 0)
-            if !textSize.isAccessibilitySize, let value { Text(value).font(.headline).monospacedDigit() }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if let value { Text(value).font(.body.bold()).monospacedDigit() }
+            }
+            .fixedSize(horizontal: false, vertical: true)
             Image(systemName: "chevron.right").font(.footnote.bold()).accessibilityHidden(true)
         }.padding(.horizontal, 18).padding(.vertical, 14).frame(minHeight: 76)
+            .fixedSize(horizontal: false, vertical: true)
             .contentShape(Rectangle()).accessibilityElement(children: .combine)
     }
 }

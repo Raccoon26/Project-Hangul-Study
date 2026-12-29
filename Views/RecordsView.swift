@@ -6,48 +6,56 @@ struct RecordsView: View {
     @Environment(\.scenePhase) private var phase
     @State private var statistics: LearningStatistics?
     @State private var unseenWords = 0
+    @State private var selectedDays = 1
     @State private var error: String?
     @State private var loading = false
     var body: some View {
-        List {
+        StudyColumn {
             if let statistics = statistics {
-                ForEach(statistics.windows) { window in
-                    Section {
+                // Compare one period at a time. Changing the window does not
+                // affect the saved answers or the review schedule.
+                if !statistics.windows.isEmpty {
+                    Picker("集計期間", selection: $selectedDays) {
+                        ForEach(statistics.windows) { window in
+                            Text(window.title).tag(window.days)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                }
+                if let window = statistics.windows.first(where: { $0.days == selectedDays }) ?? statistics.windows.first {
+                    StudySection(window.title) {
                         LearningValueRow("学習アクション",value:String(window.actions))
                         LearningValueRow("予定された復習の完了",value:String(window.reviews))
                         LearningValueRow("問題の正答率",value:ActivityWindow.accuracy(correct:window.correct,wrong:window.incorrect))
                         LearningValueRow("活用・入力（初回回答）",value:ActivityWindow.accuracy(correct:window.productionCorrect,wrong:window.productionWrong))
                         LearningValueRow("リスニング（初回回答）",value:ActivityWindow.accuracy(correct:window.listeningCorrect,wrong:window.listeningWrong))
-                    } header: { Text(window.title).foregroundStyle(Color.primary).fixedSize(horizontal:false,vertical:true) }
+                    }
                 }
-                Section {
+                StudySection("単語の学習") {
                     LearningValueRow("まだ見ていない",value:String(unseenWords))
                     LearningValueRow("学習で確認した",value:String(statistics.seenWords))
                     LearningValueRow("回読を通過した",value:String(statistics.passedWords))
                     LearningValueRow("長期復習の途中",value:String(statistics.reviewingWords))
                     LearningValueRow("長い間隔で復習",value:String(statistics.stableWords))
-                    Text("回読通過と長期復習は重なる記録です。長い間隔は30日以上の段階を目安にしており、永久に覚えたという意味ではありません。").font(.footnote).foregroundStyle(Color.primary).fixedSize(horizontal:false,vertical:true)
-                } header: { Text("単語の学習").foregroundStyle(Color.primary).fixedSize(horizontal:false,vertical:true) }
-                Section {
+                    StudyLabel(text: "回読通過と長期復習は重なる記録です。長い間隔は30日以上の段階を目安にしており、永久に覚えたという意味ではありません。", style: .footnote)
+                }
+                StudySection("文法の学習") {
                     LearningValueRow("学習で確認した",value:String(statistics.studiedGrammar))
                     LearningValueRow("長期復習の途中",value:String(statistics.reviewingGrammar))
                     LearningValueRow("長い間隔で復習",value:String(statistics.stableGrammar))
-                } header: { Text("文法の学習").foregroundStyle(Color.primary).fixedSize(horizontal:false,vertical:true) }
+                }
             } else if loading { ProgressView("記録を確認中") }
             if let services = model.container {
-                Section {
+                StudySection {
                     NavigationLink("苦手な項目を確認") { SavedContentView(services:services,initial:.difficult) }.learningRow()
                     NavigationLink("維持学習") { MaintenanceView(services:services) }.learningRow()
                 }
             }
-            Section {
+            StudySection {
                 Text("期間は現在の端末の時間帯で今日を含めて計算します。単語の表示・説明の確認・回答などを学習アクションとして数えます。自己評価は正答率に含みません。途中までの学習も保存されます。学習時間は計測していません。以前のバージョンの入力練習は、再入力も正答率に含まれる場合があります。").font(.footnote).foregroundStyle(Color.primary).fixedSize(horizontal:false,vertical:true).accessibilityIdentifier("statistics-note")
             }
             if let error = error { Text(error); Button("読み直す") { Task { await load() } } }
         }
-        .listStyle(.insetGrouped)
-        .toolbarBackground(Color(uiColor: .systemBackground), for: .tabBar)
-        .toolbarBackground(.visible, for: .tabBar)
         .navigationTitle("記録").navigationBarTitleDisplayMode(.inline).task { await load() }
             .onChange(of:phase) { if $0 == .active { Task { await load() } } }
             .onReceive(NotificationCenter.default.publisher(for:.NSCalendarDayChanged)) { _ in Task { await load() } }
@@ -86,24 +94,20 @@ struct LearningValueRow: View {
         self.title = title; self.value = value; self.valueIdentifier = valueIdentifier
     }
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            if !dynamicTypeSize.isAccessibilitySize {
-                HStack(alignment: .firstTextBaseline, spacing: 16) {
-                    label.fixedSize()
-                    Spacer(minLength: 0)
-                    number.fixedSize()
-                }
-            }
-            VStack(alignment: .leading, spacing: 8) {
-                label
-                number
-            }
+        let layout = dynamicTypeSize >= .xxLarge || value.rangeOfCharacter(from: .letters) != nil
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
+        layout {
+            label.frame(maxWidth: .infinity, alignment: .leading)
+            number
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
         .font(.body).foregroundStyle(Color.primary)
+        .fixedSize(horizontal: false, vertical: true)
     }
-    private var label: some View { Text(title).fixedSize(horizontal:false,vertical:true) }
+    private var label: some View { StudyLabel(text: title) }
     private var number: some View {
-        Text(value).fixedSize(horizontal:false,vertical:true).accessibilityIdentifier(valueIdentifier)
+        StudyLabel(text: value, style: .headline)
+            .accessibilityIdentifier(valueIdentifier)
     }
 }

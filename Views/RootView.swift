@@ -51,6 +51,93 @@ struct FixtureNotice: View {
     }
 }
 
+/// Measured text for Japanese labels next to a changing value. UIKit's
+/// preferred font includes the fallback glyphs when computing each line box.
+struct StudyLabel: UIViewRepresentable {
+    let text: String
+    var style: UIFont.TextStyle = .body
+    var color: Color = .primary
+    func makeUIView(context: Context) -> UILabel {
+        let label = UILabel()
+        label.numberOfLines = 0
+        label.lineBreakMode = .byCharWrapping
+        label.adjustsFontForContentSizeCategory = true
+        return label
+    }
+
+    func updateUIView(_ label: UILabel, context: Context) {
+        label.text = text
+        label.textColor = UIColor(color)
+        label.font = UIFont.preferredFont(forTextStyle: style, compatibleWith: label.traitCollection)
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UILabel, context: Context) -> CGSize? {
+        guard let width = proposal.width, width.isFinite else { return nil }
+        let size = uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
+        return CGSize(width: min(width, ceil(size.width)), height: ceil(size.height))
+    }
+}
+
+struct StudyNavigationLabel: View {
+    let title: String
+
+    var body: some View {
+        HStack {
+            StudyLabel(text: title)
+            Spacer(minLength: 4)
+            Image(systemName: "chevron.forward").accessibilityHidden(true)
+        }
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+}
+
+/// A bounded group of rows. Unlike a reusable list cell, each label has its
+/// own intrinsic height as the user changes the system text size.
+struct StudyColumn<Content: View>: View {
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) { content() }
+                    .padding(16)
+                    .frame(maxWidth: 640, alignment: .leading)
+                    .frame(maxWidth: .infinity)
+            }
+            .clipped()
+            Divider()
+        }
+        .background(Color(uiColor: .systemGroupedBackground))
+        .foregroundStyle(Color.primary)
+    }
+}
+
+struct StudySection<Content: View>: View {
+    private let heading: String?
+    private let content: Content
+
+    init(_ heading: String? = nil, @ViewBuilder content: () -> Content) {
+        self.heading = heading
+        self.content = content()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let heading {
+                StudyLabel(text: heading, style: .headline)
+                    .accessibilityAddTraits(.isHeader)
+            }
+            VStack(alignment: .leading, spacing: 12) {
+                content
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(16)
+            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10))
+        }
+    }
+}
+
 extension View {
     /// Let system list links wrap and grow instead of keeping a single-line row.
     func learningRow() -> some View {
@@ -96,8 +183,16 @@ struct StudyProgress: View {
     let total: Int
 
     var body: some View {
-        ProgressView(value: Double(completed), total: Double(max(1, total)))
-            .tint(StudyTheme.accent)
-            .accessibilityValue("\(completed) / \(total)")
+        VStack(alignment: .leading, spacing: 6) {
+            StudyLabel(text: "進み具合   \(completed) / \(total)", style: .subheadline)
+            ProgressView(value: Double(completed), total: Double(max(1, total)))
+                .tint(StudyTheme.primary)
+                .padding(.vertical, 8)
+        }
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("進み具合")
+        .accessibilityValue("\(completed) / \(total)")
     }
 }

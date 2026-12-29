@@ -32,5 +32,11 @@ xcodebuild -jobs "${XCODEBUILD_JOBS:-1}" -project HangulStudy.xcodeproj -scheme 
   -configuration Release -destination "$TEST_DESTINATION" CODE_SIGN_IDENTITY=- CODE_SIGNING_ALLOWED=YES \
   -parallel-testing-enabled NO \
   -only-testing:HangulStudyUITests/StudyJourneyTests/test11SearchSubmitDismissesKeyboardWithoutClearingResults test
+# A clean Simulator must bind the test host to the local storefront in
+# its own process. This setup performs no purchase or catalog lookup.
+# Fail immediately if the fixture cannot be installed, then run every test.
+xcodebuild -jobs "${XCODEBUILD_JOBS:-1}" -project HangulStudy.xcodeproj -scheme HangulStudy \
+  -configuration Debug -destination "$TEST_DESTINATION" CODE_SIGN_IDENTITY=- CODE_SIGNING_ALLOWED=YES -parallel-testing-enabled NO \
+  -only-testing:HangulStudyTests/StoreKitPurchaseTests/testLocalStorefrontConfiguration test
 xcodebuild -jobs "${XCODEBUILD_JOBS:-1}" -project HangulStudy.xcodeproj -scheme HangulStudy \
   -configuration Debug -destination "$TEST_DESTINATION" CODE_SIGN_IDENTITY=- CODE_SIGNING_ALLOWED=YES -parallel-testing-enabled NO test

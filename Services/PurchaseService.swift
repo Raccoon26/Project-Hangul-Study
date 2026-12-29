@@ -85,8 +85,15 @@ final class PurchaseService: ObservableObject {
     private var refreshTask: Task<Void, Never>?
     private var generation = 0
     private var started = false
-    init(cache: any PurchaseCacheStoring = PurchaseCacheStore()) {
-        self.cache = cache; state = cache.load().initialState
+    private let fetchProducts: @MainActor ([String]) async throws -> [Product]
+
+    init(cache: any PurchaseCacheStoring = PurchaseCacheStore(),
+         fetchProducts: @escaping @MainActor ([String]) async throws -> [Product] = { ids in
+             try await Product.products(for: ids)
+         }) {
+        self.cache = cache
+        self.fetchProducts = fetchProducts
+        state = cache.load().initialState
     }
     deinit { listener?.cancel(); refreshTask?.cancel() }
 
@@ -104,9 +111,12 @@ final class PurchaseService: ObservableObject {
         guard !loadingProduct, product == nil else { return }
         loadingProduct = true; message = nil; defer { loadingProduct = false }
         do {
-            product = try await Product.products(for:[MonetizationConfiguration.productID])
-                .first { $0.id == MonetizationConfiguration.productID && $0.type == .nonConsumable }
-            if product == nil { message = "現在、購入情報を取得できません。時間を置いてお試しください。学習はそのまま利用できます。" }
+            let catalog = try await fetchProducts([MonetizationConfiguration.productID])
+            guard let item = catalog.first(where: { $0.id == MonetizationConfiguration.productID && $0.type == .nonConsumable }) else {
+                message = "このストアでは広告削除の商品が見つかりません。学習はそのまま利用できます。"
+                return
+            }
+            product = item
         } catch { message = "購入情報を取得できませんでした。接続を確認して、もう一度お試しください。" }
     }
     func purchase() async {
