@@ -75,7 +75,10 @@ struct GrammarSession: Codable, Equatable, Sendable {
     var position = 0
     var deferred: [ContentID] = []
     var repeated: [ContentID] = []
-    var page = 0 // 0 meaning, 1 form, 2 examples/comparison, 3 questions, 4 recall decision
+    // Nil is a snapshot created before per-card feedback was available.
+    // Never infer an individual mistake from the cumulative error counter.
+    var missedOnCard: Bool? = nil
+    var page = 0 // 0 recall, 1 form, 2 examples/comparison, 3 questions, 4 recall decision
     var questions: [GrammarQuestion] = [] // bounded current-item snapshot for safe resume
     var questionIndex = 0
     var selected: String?
@@ -88,6 +91,10 @@ struct GrammarSession: Codable, Equatable, Sendable {
     var completed: Bool { completedAt != nil }
     var nextRound: Bool { !completed && currentID == nil }
     var question: GrammarQuestion? { questions.indices.contains(questionIndex) ? questions[questionIndex] : nil }
+    func selfAssessment(remembered: Bool) -> GrammarAction {
+        .decide(remembered && missedOnCard != true)
+    }
+
     func validate() throws {
         for question in questions { try question.validate() }
         let all = Set(ids)

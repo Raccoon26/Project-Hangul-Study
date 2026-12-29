@@ -196,3 +196,86 @@ struct StudyProgress: View {
         .accessibilityValue("\(completed) / \(total)")
     }
 }
+
+// Shared controls for the lesson, grammar and Korean input screens.
+struct StudyActionStyle: ButtonStyle {
+    var primary = true
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.colorScheme) private var scheme
+
+    func makeBody(configuration: Configuration) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 6)
+        return configuration.label
+            .font(.headline)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, minHeight: 49)
+            .foregroundStyle(!enabled ? StudyTheme.secondary : primary ? (scheme == .dark ? Color.black : .white) : StudyTheme.primary)
+            .background(enabled && primary ? StudyTheme.primary : StudyTheme.pale, in: shape)
+            .overlay(shape.stroke(enabled ? StudyTheme.primary : StudyTheme.border, lineWidth: 1))
+            .contentShape(Rectangle())
+            .opacity(configuration.isPressed ? 0.82 : 1)
+    }
+}
+
+struct StudyFormula: View {
+    let content: String
+
+    var body: some View {
+        Text(content)
+            .font(.title2.weight(.semibold))
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 10).padding(.vertical, 20)
+            .background(StudyTheme.pale, in: RoundedRectangle(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(StudyTheme.border))
+    }
+}
+
+struct StudyFeedback<Explanation: View>: View {
+    let correct: Bool
+    let title: String
+    @ViewBuilder let explanation: () -> Explanation
+
+    var body: some View {
+        let tone = correct ? StudyTheme.accent : StudyTheme.ink
+        VStack(alignment: .leading, spacing: 10) {
+            Label(title, systemImage: correct ? "checkmark.circle.fill" : "arrow.uturn.backward.circle.fill")
+                .font(.headline).accessibilityAddTraits(.isHeader)
+            explanation()
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16)
+        .background(tone.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+        .overlay(alignment: .leading) { Rectangle().fill(tone).frame(width: 3) }
+    }
+}
+
+struct StudyResult: View {
+    let title: String
+    let detail: String
+    let rows: [(String, String)]
+    var finished = true
+
+    var body: some View {
+        VStack(spacing: 16) {
+            Image(systemName: finished ? "checkmark.circle" : "arrow.triangle.2.circlepath")
+                .font(.largeTitle).foregroundStyle(StudyTheme.primary).accessibilityHidden(true)
+            Text(title).font(.title.bold()).multilineTextAlignment(.center).accessibilityAddTraits(.isHeader)
+            Text(detail).foregroundStyle(StudyTheme.ink).multilineTextAlignment(.center)
+            VStack(spacing: 14) {
+                ForEach(rows.indices, id: \.self) { i in
+                    if i > 0 { Divider() }
+                    LearningValueRow(rows[i].0, value: rows[i].1)
+                }
+            }
+            .frame(maxWidth: .infinity).padding(16)
+            .background(StudyTheme.pale, in: RoundedRectangle(cornerRadius: 8))
+        }
+        .padding(.top, 16)
+    }
+}

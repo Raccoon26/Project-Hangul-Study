@@ -67,6 +67,25 @@ final class RemakeJourneyTests: XCTestCase {
         let word = app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "^[가-힣 ]+$")).firstMatch
         XCTAssertTrue(word.exists)
         let headword = word.label
+        let writing = app.buttons["書いて覚える"]
+        XCTAssertTrue(writing.waitForExistence(timeout: 10))
+        waitUntilEnabled(writing)
+        writing.tap()
+        let pad = app.descendants(matching: .any)["writing.pad"].firstMatch
+        XCTAssertTrue(pad.waitForExistence(timeout: 10))
+        let undo = app.buttons["一画消す"]
+        XCTAssertFalse(undo.isEnabled)
+        pad.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.3))
+            .press(forDuration: 0.15, thenDragTo: pad.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.3)))
+        waitUntilEnabled(undo)
+        snap("Freehand")
+        undo.tap()
+        XCTAssertFalse(undo.isEnabled)
+        app.buttons["確認"].tap()
+        XCTAssertTrue(app.staticTexts[headword].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts[initial].exists)
+        XCTAssertTrue(app.buttons["覚えている"].isEnabled)
+        XCTAssertFalse(app.buttons["意味を見る"].exists)
         snap("Meaning")
         app.terminate()
         app.launch()
