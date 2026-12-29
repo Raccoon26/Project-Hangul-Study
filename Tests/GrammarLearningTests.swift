@@ -19,6 +19,56 @@ final class GrammarLearningTests: XCTestCase {
         s=try GrammarLearning.apply(.next,to:s)
         return try GrammarLearning.apply(.decide(known),to:s)
     }
+    func testWrongThenCorrectAfterRelaunchCannotSkipAnotherRound() throws {
+        let second = GrammarQuestion(id: ids[1], revision: 1, prompt: question.prompt,
+                                     korean: question.korean, explanation: question.explanation,
+                                     choices: question.choices, correctID: question.correctID, purpose: question.purpose)
+        var state = try GrammarLearning.apply(.expose([question, second]), to: start())
+        for _ in 0..<3 { state = try GrammarLearning.apply(.next, to: state) }
+        state = try GrammarLearning.apply(.answer("wrong"), to: state)
+        // Simulate the last released snapshot, which has no missedOnCard key.
+        let snapshot = try JSONEncoder().encode(state)
+        XCTAssertFalse(String(decoding: snapshot, as: UTF8.self).contains("missedOnCard"))
+        state = try JSONDecoder().decode(GrammarSession.self, from: snapshot)
+        XCTAssertEqual(state.selected, "wrong")
+        state = try GrammarLearning.apply(.next, to: state)
+        state = try JSONDecoder().decode(GrammarSession.self, from: JSONEncoder().encode(state))
+        XCTAssertEqual(state.questionIndex, 1)
+        XCTAssertEqual(state.missedOnCard, true)
+        state = try GrammarLearning.apply(.answer("right"), to: state)
+        state = try GrammarLearning.apply(.next, to: state)
+        state = try GrammarLearning.apply(state.selfAssessment(remembered: true), to: state)
+        XCTAssertEqual(state.deferred, [ids[0]])
+        XCTAssertNil(state.missedOnCard)
+        state = try study(state, known: true)
+        XCTAssertTrue(state.nextRound)
+        state = try GrammarLearning.apply(.nextRound, to: state)
+        XCTAssertEqual(state.order, [ids[0]])
+        state = try study(state, known: true)
+        XCTAssertTrue(state.completed)
+        XCTAssertEqual(state.wrongCount, 1)
+        XCTAssertEqual(state.correctCount, 3)
+        XCTAssertEqual(state.repeated, [ids[0]])
+    }
+
+    func testWritingPracticeResizesClampsAndUndoesIndependentStrokes() {
+        var page = WritingPage()
+        page.undo()
+        page.append(.zero, in: .zero, beginsStroke: true)
+        XCTAssertTrue(page.strokes.isEmpty)
+        let size = CGSize(width: 250, height: 200)
+        page.append(CGPoint(x: 125, y: 30), in: size, beginsStroke: true)
+        page.append(CGPoint(x: 125, y: 30), in: size, beginsStroke: false)
+        page.append(CGPoint(x: 310, y: -5), in: size, beginsStroke: false)
+        XCTAssertEqual(page.strokes, [[CGPoint(x: 0.5, y: 0.15), CGPoint(x: 1, y: 0)]])
+        page.append(.zero, in: size, beginsStroke: true)
+        XCTAssertEqual(page.strokes.count, 2)
+        page.undo()
+        XCTAssertEqual(page.strokes.first?.count, 2)
+        page.clear()
+        XCTAssertTrue(page.strokes.isEmpty)
+    }
+
     func testOnlyDeferredGrammarReturnsAndSetFinishes() throws {
         var s=try study(start(),known:false,correct:false)
         s=try study(s,known:true)

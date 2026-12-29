@@ -15,6 +15,13 @@ final class StudyJourneyTests: XCTestCase {
         XCTAssertTrue(app.tabBars.buttons["ホーム"].waitForExistence(timeout:30))
         }
     }
+    private func captureLesson(_ title: String) {
+        let image = XCTAttachment(screenshot: app.screenshot())
+        image.name = "Lesson02-" + title
+        image.lifetime = .keepAlways
+        add(image)
+    }
+
     override func tearDown() async throws {
         await MainActor.run {
         let screenshot = XCTAttachment(screenshot:app.screenshot())
@@ -144,7 +151,7 @@ final class StudyJourneyTests: XCTestCase {
                 for _ in 0..<5 {
                     if selectAll.waitForExistence(timeout:1) { return true }
                     // At accessibility sizes UIKit puts Select All on the next page.
-                    let next = app.buttons.matching(NSPredicate(format:"label IN %@",["進む","Next","다음"])).firstMatch
+                    let next = app.buttons.matching(NSPredicate(format:"label IN %@",["次のページ","進む","Next Page","Next","다음 페이지","다음"])).firstMatch
                     if next.exists { next.tap() } else { break }
                 }
                 return selectAll.exists
@@ -186,15 +193,21 @@ final class StudyJourneyTests: XCTestCase {
         XCTAssertFalse(steps.isEmpty)
         for (index,step) in steps.enumerated() {
             XCTAssertTrue(app.staticTexts["\(index+1) / \(steps.count)"].waitForExistence(timeout:10))
+            if index == 0 { captureLesson("Alphabet-" + title) }
             if step["kind"] == "question" {
                 let question = try XCTUnwrap(step["id"])
                 let correct = try XCTUnwrap(rows("SELECT c.text FROM question_choices c JOIN questions q ON q.id=c.question_id WHERE q.id='\(question)' AND c.choice_id=json_extract(q.answer_json,'$.correct_choice_ids[0]')").first?["text"])
+                if step == steps.first(where: { $0["kind"] == "question" }) { captureLesson("HangulQuiz-" + title) }
                 tap(correct); tap("答える")
                 XCTAssertTrue(app.staticTexts.matching(NSPredicate(format:"label CONTAINS %@","正解")).firstMatch.waitForExistence(timeout:10))
+            }
+            if step["kind"] == "question", step == steps.first(where: { $0["kind"] == "question" }) {
+                captureLesson("HangulResult-" + title)
             }
             tap(index+1 == steps.count ? "レッスンを完了する" : "次へ")
         }
         XCTAssertTrue(app.staticTexts["完了"].waitForExistence(timeout:10))
+        captureLesson("HangulDone-" + title)
         app.terminate(); app.launch()
         XCTAssertTrue(app.tabBars.buttons["ホーム"].waitForExistence(timeout:30))
         level(name)
@@ -301,15 +314,25 @@ final class StudyJourneyTests: XCTestCase {
         for (index,card) in cards.enumerated() {
             let pattern = try XCTUnwrap(card["pattern"])
             XCTAssertTrue(app.staticTexts[pattern].waitForExistence(timeout:10))
-            tap("次へ"); tap("次へ"); tap("問題へ")
+            if index == 0 {
+                captureLesson("Recall")
+                XCTAssertFalse(app.buttons["覚えてる"].exists)
+            }
+            tap("次へ")
+            if index == 0 { captureLesson("Explain") }
+            tap("次へ")
+            if index == 0 { captureLesson("Example") }
+            tap("問題へ")
             let id = try XCTUnwrap(card["id"])
             let quizzes = try rows("SELECT q.id,q.prompt_ja,c.text FROM content_links l JOIN questions q ON q.id=l.source_id JOIN question_choices c ON c.question_id=q.id AND c.choice_id=json_extract(q.answer_json,'$.correct_choice_ids[0]') WHERE l.target_id='\(id)' AND l.relation='question_target' ORDER BY q.id")
             XCTAssertFalse(quizzes.isEmpty)
             for quiz in quizzes {
                 let prompt = try XCTUnwrap(quiz["prompt_ja"])
                 XCTAssertTrue(app.staticTexts[prompt].waitForExistence(timeout:10))
+                if index == 0 { captureLesson("GrammarQuiz") }
                 tap(try XCTUnwrap(quiz["text"]))
                 XCTAssertTrue(app.staticTexts["正解"].waitForExistence(timeout:10))
+                if index == 0 { captureLesson("GrammarResult") }
                 tap("次へ")
             }
             if index == 0 {
@@ -317,9 +340,11 @@ final class StudyJourneyTests: XCTestCase {
                 XCTAssertTrue(app.tabBars.buttons["ホーム"].waitForExistence(timeout:30)); tap("文法の続き", contains:true)
                 XCTAssertTrue(app.buttons["覚えてる"].waitForExistence(timeout:10))
             }
+            if index == 0 { captureLesson("Assess") }
             tap("覚えてる")
         }
         XCTAssertTrue(app.staticTexts["完了"].waitForExistence(timeout:10))
+        captureLesson("GrammarDone")
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format:"label CONTAINS %@","復習予定を保存しました")).firstMatch.exists)
     }
     func test06IrregularConjugationInputDraftColdResumeAndGrading() throws {
@@ -336,6 +361,7 @@ final class StudyJourneyTests: XCTestCase {
             let answer = try answerText(q)
             if app.buttons["入力してみる"].waitForExistence(timeout:1) {
                 XCTAssertTrue(app.staticTexts[answer].waitForExistence(timeout:10))
+                if index == 0 { captureLesson("Conjugation") }
                 tap("入力してみる")
             }
             // An interrupted QA run may already have saved this input phase.
@@ -348,11 +374,15 @@ final class StudyJourneyTests: XCTestCase {
                 XCTAssertTrue(input.waitForExistence(timeout:10)); XCTAssertEqual(input.value as? String,String(answer.prefix(2)))
             }
             replaceInput(answer)
+            if index == 0 { captureLesson("Typing") }
             XCTAssertGreaterThanOrEqual(app.buttons["答える"].frame.height,44)
             tap("答える")
-            XCTAssertTrue(app.staticTexts["✓ 正解"].waitForExistence(timeout:10)); tap("次へ")
+            XCTAssertTrue(app.staticTexts["✓ 正解"].waitForExistence(timeout:10))
+            if index == 0 { captureLesson("Graded") }
+            tap("次へ")
         }
         XCTAssertTrue(app.staticTexts["練習完了"].waitForExistence(timeout:10))
+        captureLesson("InputDone")
     }
     func test07ListeningFourTasksRealNormalSlowTTSAndDictationResume() throws {
         level("入門"); tap("リスニング・書き取り"); tap("練習 1 ·",contains:true)
@@ -666,4 +696,69 @@ final class StudyJourneyTests: XCTestCase {
             }
         }
     }
+    /// Work through real bundled questions using a separate second pass on the
+    /// dedicated QA device. No database edits or synthetic progress events.
+    func test16GrammarMistakeSurvivesExitAndOnlyOneCardReturns() throws {
+        level("入門"); tap("文法 · 意味と使い方"); tap("名詞と助詞①",contains:true)
+        if app.buttons["もう一度学ぶ"].waitForExistence(timeout:1) { tap("もう一度学ぶ") }
+        let cards = try rows("SELECT g.id,g.pattern FROM lesson_items li JOIN grammar g ON g.id=li.content_id WHERE li.lesson_id='05a850ab-dfde-46c8-812e-6bc41132f1fa' ORDER BY li.ordinal")
+        XCTAssertGreaterThan(cards.count, 1)
+        let first = try XCTUnwrap(cards.first)
+        for (index, card) in (cards + [first]).enumerated() {
+            let pattern = try XCTUnwrap(card["pattern"])
+            XCTAssertTrue(app.staticTexts[pattern].waitForExistence(timeout: 10))
+            if index == cards.count {
+                XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "2周目")).firstMatch.exists)
+                captureLesson("OnlyMissed")
+            }
+            tap("次へ")
+            tap("次へ")
+            tap("問題へ")
+            let id = try XCTUnwrap(card["id"])
+            let quizzes = try rows("SELECT q.id,q.prompt_ja,c.text FROM content_links l JOIN questions q ON q.id=l.source_id JOIN question_choices c ON c.question_id=q.id AND c.choice_id=json_extract(q.answer_json,'$.correct_choice_ids[0]') WHERE l.target_id='\(id)' AND l.relation='question_target' ORDER BY q.id")
+            XCTAssertFalse(quizzes.isEmpty)
+            for (questionIndex, quiz) in quizzes.enumerated() {
+                let prompt = try XCTUnwrap(quiz["prompt_ja"])
+                XCTAssertTrue(app.staticTexts[prompt].waitForExistence(timeout: 10))
+                if index == 0 && questionIndex == 0 {
+                    let qid = try XCTUnwrap(quiz["id"])
+                    let alternatives = try rows("SELECT c.text FROM question_choices c JOIN questions q ON q.id=c.question_id WHERE q.id='\(qid)' AND c.choice_id<>json_extract(q.answer_json,'$.correct_choice_ids[0]') ORDER BY c.choice_id")
+                    let wrong = try XCTUnwrap(alternatives.first?["text"])
+                    XCTAssertNotEqual(wrong, quiz["text"])
+                    tap(wrong)
+                    let feedback = app.staticTexts["もう一度確認しましょう"]
+                    XCTAssertTrue(feedback.waitForExistence(timeout: 10))
+                    captureLesson("Wrong")
+                    app.terminate()
+                    app.launch()
+                    XCTAssertTrue(app.tabBars.buttons["ホーム"].waitForExistence(timeout: 30))
+                    tap("文法の続き", contains: true)
+                    XCTAssertTrue(feedback.waitForExistence(timeout: 10))
+                    XCTAssertTrue(app.staticTexts[prompt].exists)
+                    XCTAssertFalse(app.staticTexts["正解"].exists)
+                } else {
+                    tap(try XCTUnwrap(quiz["text"]))
+                    XCTAssertTrue(app.staticTexts["正解"].waitForExistence(timeout: 10))
+                }
+                tap("次へ")
+            }
+            if index == 0 {
+                let known = app.buttons["覚えてる"]
+                XCTAssertTrue(known.waitForExistence(timeout: 10))
+                XCTAssertFalse(known.isEnabled)
+                captureLesson("Deferred")
+                tap("覚える")
+            } else {
+                tap("覚えてる")
+            }
+            if index == cards.count - 1 {
+                XCTAssertTrue(app.staticTexts["1項目"].waitForExistence(timeout: 10))
+                captureLesson("Round")
+                tap("次の回読へ")
+            }
+        }
+        XCTAssertTrue(app.staticTexts["完了"].waitForExistence(timeout: 10))
+        captureLesson("Relearned")
+    }
+
 }

@@ -59,6 +59,7 @@ struct VocabularyStudySessionView: View {
                 if visible && state.permitsAds && model.session?.completed == false { Task { await ads.prepare() } }
             }
     }
+    @State private var practicing = false
     private var header: some View {
         HStack(spacing: 12) {
             Button { audio.stop(); dismiss() } label: { Image(systemName: "xmark").frame(width: 44, height: 44) }
@@ -66,6 +67,19 @@ struct VocabularyStudySessionView: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(model.set.level.japaneseName + "単語 · 第\(model.set.number)セット").font(.subheadline.weight(.medium))
                 if let state = model.session { Text("\(state.round)周目").font(.caption).foregroundStyle(.secondary) }
+            }
+            if let card = model.card, let state = model.session, !state.completed, state.currentID != nil {
+                Button {
+                    audio.stop()
+                    practicing = true
+                } label: {
+                    Image(systemName: "pencil.line").frame(width: 44, height: 44)
+                }
+                .accessibilityLabel("書いて覚える")
+                .disabled(model.busy)
+                .sheet(isPresented: $practicing) {
+                    HandwritingPractice(word: card.headword, request: card.audio)
+                }
             }
             Spacer(minLength: 0)
             if let state = model.session, !state.completed {

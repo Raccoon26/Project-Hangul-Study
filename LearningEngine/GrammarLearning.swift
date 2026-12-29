@@ -29,7 +29,10 @@ enum GrammarLearning {
         case .next:
             guard s.exposed else { throw GrammarError.invalidState }
             if s.page < 3 { s.page += 1 }
-            else if s.page == 3, s.selected != nil {
+            else if s.page == 3, let answer = s.selected, let question = s.question {
+                // This also works for an older snapshot paused on its graded
+                // answer. Do not grade it twice or infer errors from past cards.
+                if !question.isCorrect(answer) { s.missedOnCard = true }
                 s.questionIndex += 1; s.selected = nil
                 if s.questionIndex == s.questions.count { s.page = 4 }
             } else { throw GrammarError.invalidState }
@@ -37,13 +40,18 @@ enum GrammarLearning {
             guard s.page == 3, s.selected == nil, let q = s.question,
                   q.choices.contains(where: { $0.id == id }) else { throw GrammarError.invalidState }
             s.selected = id
-            if q.isCorrect(id) { s.correctCount += 1 } else { s.wrongCount += 1 }
+            if q.isCorrect(id) {
+                s.correctCount += 1
+            } else {
+                s.wrongCount += 1
+            }
         case .decide(let known):
             guard s.page == 4, let id = s.currentID else { throw GrammarError.invalidState }
             if !known {
                 s.deferred.append(id)
                 if !s.repeated.contains(id) { s.repeated.append(id) }
             }
+            s.missedOnCard = nil
             s.position += 1; s.page = 0; s.questions = []; s.questionIndex = 0; s.selected = nil; s.exposed = false
             if s.position == s.order.count && s.deferred.isEmpty { s.completedAt = now }
         case .nextRound:

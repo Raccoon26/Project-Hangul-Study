@@ -82,3 +82,122 @@ struct VocabularyCardContentView: View {
         Button { audio.stop() } label: { Text("停止").frame(maxWidth:.infinity,minHeight:44) }.disabled(!audio.isPlaying)
     }
 }
+
+/// Coordinates are fractions of the page so rotation and split view preserve
+/// the learner's strokes. The scratchpad never submits a recall decision.
+struct WritingPage {
+    private(set) var strokes: [[CGPoint]] = []
+
+    mutating func append(_ point: CGPoint, in bounds: CGSize, beginsStroke: Bool) {
+        guard bounds.width > 0, bounds.height > 0, point.x.isFinite, point.y.isFinite else { return }
+        let sample = CGPoint(x: min(1, max(0, point.x / bounds.width)),
+                             y: min(1, max(0, point.y / bounds.height)))
+        if beginsStroke || strokes.isEmpty { strokes.append([]) }
+        if strokes.last?.last != sample { strokes[strokes.count - 1].append(sample) }
+    }
+
+    mutating func undo() { _ = strokes.popLast() }
+    mutating func clear() { strokes.removeAll() }
+}
+
+struct HandwritingPractice: View {
+    let word: String
+    let request: LearningAudio?
+    @EnvironmentObject private var audio: KoreanAudioService
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var page = WritingPage()
+    @State private var tracing = true
+    @State private var drawing = false
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 14) {
+                    Text(word).font(.largeTitle.bold()).multilineTextAlignment(.center)
+                        .accessibilityAddTraits(.isHeader)
+                    if let request {
+                        if audio.availability(for: request) == .available {
+                            Button { audio.play(request, speed: .normal) } label: {
+                                Label("音を聞く", systemImage: "speaker.wave.2").frame(minHeight: 44)
+                            }
+                        } else if let note = audio.availability(for: request).message {
+                            Text(note).font(.footnote)
+                        }
+                    }
+                    if let message = audio.message { Text(message).font(.footnote) }
+                    Toggle("お手本を表示", isOn: $tracing)
+                    let layout = typeSize.isAccessibilitySize
+                        ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
+                    layout {
+                        surface
+                        VStack(spacing: 10) {
+                            Button { page.undo() } label: { Label("一画消す", systemImage: "arrow.uturn.backward") }
+                                .disabled(page.strokes.isEmpty)
+                            Button { page.clear() } label: { Label("すべて消す", systemImage: "trash") }
+                                .disabled(page.strokes.isEmpty)
+                        }
+                        .buttonStyle(StudyActionStyle(primary: false))
+                        .frame(maxWidth: typeSize.isAccessibilitySize ? .infinity : 128)
+                    }
+                    Text("指で文字をなぞるか、お手本を隠して書きましょう。採点はありません。閉じると筆跡は消えます。")
+                        .font(.subheadline).foregroundStyle(StudyTheme.ink)
+                }
+                .padding(18).frame(maxWidth: 620).frame(maxWidth: .infinity)
+            }
+            .navigationTitle("書いて覚える").navigationBarTitleDisplayMode(.inline)
+            .safeAreaInset(edge: .bottom) {
+                Button("確認") { dismiss() }
+                    .buttonStyle(StudyActionStyle()).padding(16)
+                    .background(Color(uiColor: .systemBackground))
+            }
+        }
+        .onDisappear { audio.stop() }
+        .onChange(of: phase) { if $0 != .active { audio.stop(); drawing = false } }
+    }
+
+    private var surface: some View {
+        GeometryReader { proxy in
+            ZStack {
+                if tracing {
+                    Text(word).font(.system(size: 72, weight: .medium)).minimumScaleFactor(0.5)
+                        .multilineTextAlignment(.center).padding(6).foregroundStyle(StudyTheme.border)
+                }
+                Canvas { context, size in
+                    let center = CGPoint(x: size.width / 2, y: size.height / 2)
+                    var guides = Path()
+                    guides.move(to: CGPoint(x: 0, y: center.y))
+                    guides.addLine(to: CGPoint(x: size.width, y: center.y))
+                    guides.move(to: CGPoint(x: center.x, y: 0))
+                    guides.addLine(to: CGPoint(x: center.x, y: size.height))
+                    context.stroke(guides, with: .color(StudyTheme.secondary), style: StrokeStyle(lineWidth: 1, dash: [4, 6]))
+                    for stroke in page.strokes {
+                        var line = Path()
+                        for (i, point) in stroke.enumerated() {
+                            let p = CGPoint(x: point.x * size.width, y: point.y * size.height)
+                            if i == 0 { line.move(to: p) }
+                            line.addLine(to: p)
+                        }
+                        context.stroke(line, with: .color(StudyTheme.ink),
+                                       style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round))
+                    }
+                }
+            }
+            .background(StudyTheme.pale)
+            .clipShape(RoundedRectangle(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(StudyTheme.secondary))
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0).onChanged { event in
+                page.append(event.location, in: proxy.size, beginsStroke: !drawing)
+                drawing = true
+            }.onEnded { _ in drawing = false })
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("手書き練習欄。指で文字を書けます。")
+            .accessibilityValue("\(page.strokes.count)画")
+            .accessibilityAddTraits(.allowsDirectInteraction)
+            .accessibilityIdentifier("writing.pad")
+        }
+        .aspectRatio(1, contentMode: .fit)
+    }
+}
