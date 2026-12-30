@@ -18,6 +18,8 @@ struct ActivityWindow: Identifiable, Sendable {
     }
 }
 struct LearningStatistics: Sendable {
+    var ledger = StudyLedger()
+    let consecutiveDays: Int
     let windows: [ActivityWindow]
     let seenWords: Int
     let passedWords: Int
@@ -32,5 +34,39 @@ enum StatisticsCalendar {
         var calendar = Calendar(identifier:.gregorian); calendar.timeZone = timeZone
         let today = calendar.startOfDay(for:now)
         return calendar.date(byAdding:.day,value:-(max(1,days)-1),to:today) ?? today
+    }
+}
+
+struct StudyLedger: Sendable {
+    struct Day: Identifiable, Sendable {
+        let date: Date
+        let actions: Int
+        var id: Date { date }
+    }
+    struct Round: Identifiable, Sendable {
+        let id: String
+        let level: LearningLevel
+        let number, index, known, again, total: Int
+        let finished: Bool
+    }
+    struct Span: Identifiable, Sendable {
+        let title: String
+        let actions, right, wrong, reviews, listening: Int
+        var id: String { title }
+    }
+    var spans: [Span] = []
+    var days: [Day] = []
+    var rounds: [Round] = []
+    var upcoming = 0
+    var due = 0
+    var heard = 0
+    var activeDays = 0
+    var nextDue: Date?
+
+    static func tokyo() -> Calendar {
+        var value = Calendar(identifier:.gregorian)
+        value.timeZone = TimeZone(identifier:"Asia/Tokyo") ?? TimeZone(secondsFromGMT:9*3600) ?? .current
+        value.firstWeekday = 2
+        return value
     }
 }

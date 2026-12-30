@@ -30,8 +30,25 @@ struct CurriculumResumeView: View {
                     if route.target == "grammar" { GrammarReviewView(services:services) }
                     else { ReviewSessionView(services:services) }
                 }
-            }.toolbar { ToolbarItem(placement:.navigationBarLeading) { Button("閉じる") { dismiss() } } }
+            }
+            // These sessions already provide an accessible close action in
+            // their own header. A second navigation bar displaced the card.
+            .toolbar(usesSessionHeader ? .hidden : .visible,for:.navigationBar)
+            .toolbar {
+                if !usesSessionHeader {
+                    ToolbarItem(placement:.navigationBarLeading) { Button("閉じる") { dismiss() } }
+                }
+            }
         }.task { await load() }
+    }
+    private var usesSessionHeader: Bool {
+        switch route.kind {
+        case "vocabulary": return set != nil
+        case "grammar": return lesson != nil
+        case "lesson": return course != nil
+        case "review": return true
+        default: return false
+        }
     }
     private var waiting: some View {
         VStack(spacing:20) {
@@ -65,5 +82,49 @@ struct CurriculumResumeView: View {
             }
             error = nil
         } catch { self.error = LearningErrorMessage.message(for: error) }
+    }
+}
+
+struct UnfinishedStudiesView: View {
+    let services: AppContainer
+    @State var routes: [CurriculumRoute]
+    @State private var selected: CurriculumRoute?
+    @State private var error: String?
+
+    var body: some View {
+        StudyColumn {
+            StudySection {
+                Text("途中の学習").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                if let error {
+                    Text(error)
+                    Button("読み直す") { Task { await reload() } }.frame(minHeight:44)
+                } else if routes.isEmpty {
+                    StudyLabel(text:"途中の学習はありません。")
+                } else {
+                    StudyLabel(text:"最近学習した順に表示しています。保存した位置から再開できます。")
+                    ForEach(routes) { route in
+                        Button { selected = route } label: {
+                            StudyNavigationLabel(title:route.title)
+                        }
+                        .foregroundStyle(StudyTheme.ink)
+                        Divider()
+                    }
+                }
+            }
+        }
+        .navigationTitle("続きから")
+        .task { await reload() }
+        .fullScreenCover(item:$selected,onDismiss:{ Task { await reload() } }) { route in
+            CurriculumResumeView(services:services,route:route)
+        }
+    }
+
+    private func reload() async {
+        do {
+            routes = try await services.progress.unfinishedRoutes()
+            error = nil
+        } catch {
+            self.error = LearningErrorMessage.message(for:error)
+        }
     }
 }

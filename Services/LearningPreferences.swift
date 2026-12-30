@@ -111,3 +111,20 @@ final class LearningPreferencesStore: ObservableObject {
         if let data = try? JSONEncoder().encode(value) { defaults.set(data,forKey:Self.key) }
     }
 }
+
+/// Optional display and playback keys are separate from existing notification data.
+enum StudyDisplay {
+    static let appearance = "study.appearance"
+    static let text = "study.text"
+    static let voice = "study.voice"
+    static let newSet = "study.newSetAmount"
+    static let repeatOrder = "study.repeatOrder"
+    static let start = "study.start"
+    static func speed(_ defaults: UserDefaults = .standard) -> AudioSpeed {
+        AudioSpeed(rawValue:defaults.string(forKey:voice) ?? "") ?? .normal
+    }
+    static func orderedRetries(_ shuffled: [ContentID], deferred: [ContentID],
+                               defaults: UserDefaults = .standard) -> [ContentID] {
+        defaults.string(forKey:repeatOrder) == "original" ? deferred : shuffled
+    }
+}

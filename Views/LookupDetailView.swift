@@ -133,3 +133,79 @@ struct LookupDetailView: View {
         }
     }
 }
+
+struct SentenceLabel: View {
+    let example: Example
+    var body: some View {
+        VStack(alignment:.leading,spacing:6) {
+            Text(example.korean).font(.title3.weight(.medium)).accessibilityIdentifier("sentence-original")
+            Text(example.japanese).foregroundStyle(StudyTheme.ink)
+        }.padding(.vertical,8)
+    }
+}
+
+struct SentenceDetail: View {
+    let example: Example
+    @AppStorage("dictionary.local.v1") private var data = Data()
+    @EnvironmentObject private var audio: KoreanAudioService
+    @Environment(\.scenePhase) private var phase
+    var body: some View {
+        StudyColumn {
+            StudySection("例文") {
+                SentenceLabel(example:example)
+                Button {
+                    audio.play(LearningAudio(source:.systemTTS,usage:.wordSentence,text:example.korean,asset:nil),
+                               speed:StudyDisplay.speed())
+                } label: { Label("例文を聞く",systemImage:"speaker.wave.2.fill") }
+                    .buttonStyle(StudyActionStyle())
+                if let message = audio.message { Text(message) }
+                let saved = SearchLibrary.read(data).examples.contains(example.id.rawValue)
+                Button {
+                    var library = SearchLibrary.read(data)
+                    library.toggle(example.id.rawValue)
+                    if let updated = try? JSONEncoder().encode(library) { data = updated }
+                } label: {
+                    Label(saved ? "保存を解除" : "保存する",systemImage:saved ? "bookmark.fill" : "bookmark")
+                }.buttonStyle(StudyActionStyle(primary:false))
+                Text("例文の確認や保存で復習日は変わりません。").font(.footnote)
+            }
+        }.navigationTitle("例文詳細").navigationBarTitleDisplayMode(.inline)
+            .onDisappear { audio.stop() }
+            .onChange(of:phase) { if $0 != .active { audio.stop() } }
+    }
+}
+
+struct ExampleBookmarks: View {
+    let services: AppContainer
+    @AppStorage("dictionary.local.v1") private var data = Data()
+    @State private var rows: [Example] = []
+    @State private var failed = false
+    @State private var busy = false
+    @State private var offset = 0
+    private var ids: [String] { SearchLibrary.read(data).examples }
+    var body: some View {
+        StudyColumn {
+            StudySection {
+                ForEach(rows) { item in
+                    NavigationLink { SentenceDetail(example:item) } label: { SentenceLabel(example:item) }.learningRow()
+                }
+                if busy { ProgressView("例文を確認中") }
+                else if failed { Text("例文を読み込めませんでした。"); Button("読み直す") { Task { await load() } } }
+                else if offset < ids.count { Button("さらに表示") { Task { await load() } }.frame(minHeight:44) }
+                else if rows.isEmpty { Text("表示できる例文がありません。") }
+            }
+        }.navigationTitle("保存した例文").navigationBarTitleDisplayMode(.inline)
+            .task(id:ids) { rows = []; offset = 0; await load() }
+    }
+    private func load() async {
+        let requested = ids
+        busy = true; failed = false
+        defer { if ids == requested { busy = false } }
+        do {
+            let page = try await services.content.examples(matching:"",ids:requested,offset:offset)
+            try Task.checkCancellation()
+            guard requested == ids else { return }
+            rows += page; offset += 30
+        } catch is CancellationError {} catch { failed = true }
+    }
+}

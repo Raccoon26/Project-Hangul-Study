@@ -79,11 +79,13 @@ final class StatisticsAndSettingsTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at:folder) }
         let url = folder.appendingPathComponent("u.sqlite"), repo = try progress(url), now = Date()
         let empty = try await repo.statistics(now:now,timeZone:.current)
+        XCTAssertEqual(empty.consecutiveDays, 0)
         XCTAssertTrue(empty.windows.allSatisfy { $0.actions == 0 }); XCTAssertEqual(empty.seenWords,0)
         let event = StudyEvent(id:UUID(),contentID:ContentID(rawValue:UUID().uuidString),contentRevision:1,contentVersion:13,occurredAt:now,timeZoneID:TimeZone.current.identifier,skill:"production_polite",outcome:.correct,durationMilliseconds:0,sessionID:nil)
         try await repo.record(event); try await repo.record(event)
         let reopened = try progress(url)
         let stats = try await reopened.statistics(now:now,timeZone:.current)
+        XCTAssertEqual(stats.consecutiveDays, 1)
         XCTAssertEqual(stats.windows.first?.actions,1); XCTAssertEqual(stats.windows.first?.productionCorrect,1); XCTAssertEqual(stats.seenWords,1)
     }
     func testUnchangedLessonSurvivesContentReleaseWithoutReset() async throws {
@@ -180,5 +182,65 @@ extension StatisticsAndSettingsTests {
         let store = LearningPreferencesStore(defaults:defaults,reminders:backend)
         await store.reconcile()
         XCTAssertEqual(backend.cancellations,1); XCTAssertEqual(backend.requests,0); XCTAssertFalse(store.value.reminderEnabled)
+    }
+}
+
+extension StatisticsAndSettingsTests {
+    func testJapanMonthMondayAndReplayAcrossReopen() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at:url,withIntermediateDirectories:true)
+        defer { try? FileManager.default.removeItem(at:url) }
+        let file = url.appendingPathComponent("progress.sqlite")
+        let repo = try progress(file)
+        let tz = try XCTUnwrap(TimeZone(identifier:"Asia/Tokyo"))
+        // 2026-06-01 is Monday and the first of a new month in Japan.
+        let midnight = try XCTUnwrap(StudyLedger.tokyo().date(from:DateComponents(year:2026,month:6,day:1)))
+        let lesson = UUID(), item = ContentID(rawValue:UUID().uuidString)
+        func event(_ seconds: Double,_ kind: String,_ result: StudyOutcome) -> StudyEvent {
+            StudyEvent(id:UUID(),contentID:item,contentRevision:1,contentVersion:29,
+                occurredAt:midnight.addingTimeInterval(seconds),timeZoneID:"America/New_York",
+                skill:kind,outcome:result,durationMilliseconds:0,sessionID:lesson)
+        }
+        let answer = event(0,"listening_meaning",.incorrect)
+        try await repo.record(event(-1,"production_polite",.correct))
+        try await repo.record(answer)
+        try await repo.record(event(1,"listening_retry",.correct))
+        try await repo.record(event(10,"production_polite",.correct))
+        let reopened = try progress(file)
+        try await reopened.record(answer)
+        let snapshot = try await reopened.statistics(now:midnight.addingTimeInterval(3),timeZone:tz)
+        XCTAssertEqual(snapshot.ledger.spans.map(\.actions),[1,1,1,2])
+        XCTAssertEqual(snapshot.ledger.spans.map(\.right),[0,0,0,1])
+        XCTAssertEqual(snapshot.ledger.spans.map(\.wrong),[1,1,1,1])
+        XCTAssertEqual(snapshot.ledger.heard,1)
+        XCTAssertEqual(snapshot.ledger.days.suffix(2).map(\.actions),[1,1])
+        XCTAssertEqual(snapshot.consecutiveDays,2)
+        XCTAssertEqual(snapshot.ledger.activeDays,2)
+        XCTAssertEqual(snapshot.ledger.due,0)
+        let before = try await reopened.statistics(now:midnight.addingTimeInterval(-1),timeZone:tz)
+        XCTAssertEqual(before.ledger.spans.first?.actions,1)
+        XCTAssertEqual(before.ledger.days.last?.actions,1)
+    }
+
+    @MainActor
+    func testOptionalSettingsKeepExistingPreferencesAndRetryMembership() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName:suite))
+        defer { defaults.removePersistentDomain(forName:suite) }
+        let original = try JSONEncoder().encode(LearningPreferences(amount:.extended,reminderEnabled:true,hour:7,minute:42))
+        defaults.set(original,forKey:LearningPreferencesStore.key)
+        defaults.set("dark",forKey:StudyDisplay.appearance)
+        defaults.set("large",forKey:StudyDisplay.text)
+        defaults.set("original",forKey:StudyDisplay.repeatOrder)
+        defaults.set(AudioSpeed.slow.rawValue,forKey:StudyDisplay.voice)
+        let ids = [ContentID(rawValue:"one"),ContentID(rawValue:"two")]
+        let second = try XCTUnwrap(UserDefaults(suiteName:suite))
+        XCTAssertEqual(StudyDisplay.speed(second),.slow)
+        XCTAssertEqual(StudyDisplay.orderedRetries(Array(ids.reversed()),deferred:ids,defaults:second),ids)
+        XCTAssertEqual(second.data(forKey:LearningPreferencesStore.key),original)
+        XCTAssertEqual(second.string(forKey:StudyDisplay.appearance),"dark")
+        XCTAssertEqual(second.string(forKey:StudyDisplay.text),"large")
+        second.removeObject(forKey:StudyDisplay.repeatOrder)
+        XCTAssertEqual(StudyDisplay.orderedRetries(Array(ids.reversed()),deferred:ids,defaults:second),Array(ids.reversed()))
     }
 }

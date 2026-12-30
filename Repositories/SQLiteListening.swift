@@ -112,7 +112,14 @@ extension SQLiteProgressRepository {
     }
     func beginListening(scope: String, questions: [ListeningQuestion], version: Int, review: Bool) async throws -> ListeningSession {
         try db.transaction {
-            if let s = try readActiveListening(scope:scope) { return s }
+            let correction = scope == ListeningSession.mistakesScope
+            if correction && review { throw GrammarError.invalidState }
+            if let s = try readActiveListening(scope:scope) {
+                if correction && s.questions.map(\.itemID) != questions.map(\.itemID) {
+                    throw VocabularyStudyError.staleState
+                }
+                return s
+            }
             var snapshot = questions
             let seed = UInt64.random(in: 0...UInt64.max)
             for index in snapshot.indices { snapshot[index].choices = QuizOptions.ordered(snapshot[index].choices,seed:seed,contentID:snapshot[index].id) }
@@ -124,6 +131,21 @@ extension SQLiteProgressRepository {
     private func saveListening(_ s: ListeningSession) throws {
         let json = String(decoding:try JSONEncoder().encode(s),as:UTF8.self)
         try db.execute("INSERT INTO listening_sessions(id,scope,state_json,completed) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET state_json=excluded.state_json,completed=excluded.completed",[.text(s.id.uuidString),.text(s.scope),.text(json),.integer(s.completed ? 1 : 0)])
+    }
+    func saveListeningDraft(_ expected: ListeningSession, text: String, sequence: Int) async throws {
+        guard text.count <= 500, sequence > 0 else { throw GrammarError.invalidState }
+        try db.transaction {
+            guard let row = try db.query("SELECT state_json FROM listening_sessions WHERE id=?",[.text(expected.id.uuidString)]).first else { throw GrammarError.invalidState }
+            var s = try JSONDecoder().decode(ListeningSession.self,from:Data(try row.text("state_json").utf8))
+            try s.validate()
+            // Drafts do not grade, increment action revision or change SRS. Merge
+            // into the latest saved playback state; late edits cannot cross turns.
+            guard expected.result == nil, s.current?.id == expected.current?.id, s.current?.task == .dictation,
+                  s.retrying == expected.retrying, s.result == nil,
+                  sequence > (s.draftSequence ?? 0) else { return }
+            s.draft = text.isEmpty ? nil : text; s.draftSequence = sequence; s.updatedAt = Date()
+            try s.validate(); try saveListening(s)
+        }
     }
     func updateListening(_ expected: ListeningSession, action: ListeningAction, now: Date) async throws -> ListeningSession {
         try db.transaction {
@@ -137,6 +159,9 @@ extension SQLiteProgressRepository {
                 try db.execute("INSERT INTO listening_plays VALUES(?,?,?,?,?) ON CONFLICT(session_id,question_id) DO UPDATE SET normal_count=normal_count+excluded.normal_count,slow_count=slow_count+excluded.slow_count,last_played_at=excluded.last_played_at",[.text(s.id.uuidString),.text(q.id.rawValue),.integer(speed == .normal ? 1 : 0),.integer(speed == .slow ? 1 : 0),.real(now.timeIntervalSince1970)])
             case .submit(let answer):
                 guard let result = s.result else { throw GrammarError.invalidState }
+                // Still persist the graded snapshot and retry queue below.
+                // Exclude voluntary drills from first-pass, lesson and SRS data.
+                if s.independent { break }
                 var due: SQLValue = .null
                 if !retry {
                     let existing = try readSRS(q.itemID,skill:"listening")

@@ -2,10 +2,15 @@ import Foundation
 
 extension SQLiteContentRepository {
     func lookup(_ term: String, offset: Int) async throws -> [LookupEntry] {
+        try await dictionaryPage(term,filter:.all,offset:offset)
+    }
+
+    func dictionaryPage(_ term: String, filter: DictionaryFilter, offset: Int) async throws -> [LookupEntry] {
+        guard filter != .examples else { return [] }
         let term = term.precomposedStringWithCanonicalMapping.trimmingCharacters(in:.whitespacesAndNewlines).lowercased()
         guard !term.isEmpty, term.count <= 100, !term.contains("\0") else { return [] }
         // Literal substring matching: %, _ and quotes are data, never LIKE wildcards or SQL.
-        let rows = try db.query("""
+        var sql = """
         WITH terms(id,term) AS (
           SELECT v.id,lower(v.headword) FROM vocabulary v
           UNION ALL SELECT m.vocabulary_id,lower(m.meaning_ja) FROM meanings m JOIN content_items mi ON mi.id=m.id WHERE mi.is_active=1
@@ -18,7 +23,16 @@ extension SQLiteContentRepository {
         )
         SELECT i.id,i.kind FROM matches m JOIN content_items i ON i.id=m.id LEFT JOIN vocabulary v ON v.id=i.id LEFT JOIN grammar g ON g.id=i.id
         ORDER BY m.rank,COALESCE(v.headword,g.pattern),i.id LIMIT 30 OFFSET ?
-        """,[.text(term),.text(term),.text(term),.integer(Int64(max(0,offset)))])
+        """
+        var bindings: [SQLValue] = [.text(term),.text(term),.text(term)]
+        // Apply the category before pagination. Only a bound enum value can enter this predicate.
+        if !filter.kind.isEmpty {
+            let order = "ORDER BY m.rank"
+            sql = sql.replacingOccurrences(of:order,with:"WHERE i.kind=? " + order)
+            bindings.append(.text(filter.kind))
+        }
+        bindings.append(.integer(Int64(max(0,offset))))
+        let rows = try db.query(sql,bindings)
         return try rows.compactMap { row in
             guard let kind = LookupKind(rawValue:try row.text("kind")) else { return nil }
             return try readLookup(LookupReference(contentID:ContentID(rawValue:try row.text("id")),kind:kind))
@@ -78,5 +92,32 @@ extension SQLiteContentRepository {
             guard let kind = LookupKind(rawValue:try row.text("kind")) else { return nil }
             return try readLookup(LookupReference(contentID:ContentID(rawValue:try row.text("id")),kind:kind))
         }
+    }
+}
+
+extension SQLiteContentRepository {
+    func examples(matching term: String, ids: [String], offset: Int) async throws -> [Example] {
+        let key = term.precomposedStringWithCanonicalMapping.trimmingCharacters(in:.whitespacesAndNewlines).lowercased()
+        guard key.count <= 100, !key.contains("\0"), !key.isEmpty || !ids.isEmpty else { return [] }
+        let page = Array(ids.dropFirst(max(0,offset)).prefix(30))
+        if key.isEmpty && page.isEmpty { return [] }
+        let slots = Array(repeating:"?",count:page.count).joined(separator:",")
+        let fields = """
+        SELECT e.id,e.korean,e.japanese FROM examples e
+        JOIN content_items c ON c.id=e.id AND c.is_active=1
+        """
+        let rows: [SQLRow]
+        if key.isEmpty {
+            rows = try db.query(fields+" WHERE e.id IN (\(slots))",page.map(SQLValue.text))
+        } else {
+            rows = try db.query(fields+"""
+             WHERE instr(e.korean,?) > 0 OR instr(lower(e.japanese),?) > 0
+             ORDER BY CASE WHEN e.korean=? OR lower(e.japanese)=? THEN 0
+                WHEN instr(e.korean,?)=1 OR instr(lower(e.japanese),?)=1 THEN 1 ELSE 2 END,e.id
+             LIMIT 30 OFFSET ?
+            """,Array(repeating:.text(key),count:6)+[.integer(Int64(max(0,offset)))])
+        }
+        let found = try rows.map { Example(id:ContentID(rawValue:try $0.text("id")),korean:try $0.text("korean"),japanese:try $0.text("japanese")) }
+        return key.isEmpty ? page.compactMap { id in found.first { $0.id.rawValue == id } } : found
     }
 }

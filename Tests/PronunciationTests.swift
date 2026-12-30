@@ -65,6 +65,33 @@ final class PronunciationTests: XCTestCase {
         XCTAssertFalse(service.play(request, speed: .slow)); XCTAssertEqual(backend.fileCount, 0)
         XCTAssertNil(backend.text)
     }
+    @MainActor
+    func testPlaybackTokenCannotAuthorizeAnotherQuestionOrCountTwice() {
+        let backend = FakeAudioBackend()
+        let audio = KoreanAudioService(backend:backend,recordings:NoRecordings())
+        XCTAssertTrue(audio.play(tts("듣기"),speed:.normal))
+        let original = audio.currentRequest
+        let old = backend.completion
+        audio.stop()
+        old?(true)
+        XCTAssertNil(audio.completedRequest)
+        XCTAssertTrue(audio.play(tts("말하기"),speed:.slow))
+        let playing = audio.currentRequest
+        XCTAssertNotEqual(original,playing)
+        let fail = backend.completion
+        fail?(false)
+        fail?(true)
+        XCTAssertNil(audio.completedRequest)
+        XCTAssertEqual(audio.completedPlaybackCount,0)
+        XCTAssertTrue(audio.play(tts("말하기"),speed:.normal))
+        let accepted = audio.currentRequest
+        let success = backend.completion
+        success?(true); success?(true)
+        XCTAssertEqual(audio.completedRequest,accepted)
+        XCTAssertNotEqual(audio.completedRequest,original)
+        XCTAssertEqual(audio.completedPlaybackCount,1)
+    }
+
     func testLateCancelledCompletionCannotFinishNewPlayback() {
         let backend = FakeAudioBackend()
         let service = KoreanAudioService(backend: backend, recordings: NoRecordings())
@@ -125,8 +152,8 @@ final class PronunciationTests: XCTestCase {
         let url = try XCTUnwrap(Bundle.main.url(forResource: "content", withExtension: "sqlite"))
         let repo = try SQLiteContentRepository(url: url, allowFixture: false)
         let courses = try await repo.courses()
-        XCTAssertEqual(courses.map(\.title), ["ハングル入門", "発音・パッチム"])
-        let course = try XCTUnwrap(courses.last)
+        XCTAssertEqual(Array(courses.prefix(2)).map(\.title), ["ハングル入門", "発音・パッチム"])
+        let course = try XCTUnwrap(courses.first { $0.id.rawValue == "9c29714a-2580-4f0e-9649-d61c9c0a804d" })
         XCTAssertEqual(course.lessons.count, 14)
         XCTAssertEqual(course.lessons.first?.title, "パッチムの位置")
         XCTAssertEqual(course.lessons.last?.title, "総合確認")
@@ -161,7 +188,8 @@ final class PronunciationTests: XCTestCase {
         let progress = try SQLiteProgressRepository(url: folder.appendingPathComponent("user.sqlite"), schema: schema, datasetID: metadata.datasetID)
         let services = AppContainer(content: content, progress: progress, metadata: metadata)
         let courses = try await content.courses()
-        let lesson = try XCTUnwrap(courses.last?.lessons.first { $0.title == "単語を読んで聞く" })
+        let course = try XCTUnwrap(courses.first { $0.id.rawValue == "9c29714a-2580-4f0e-9649-d61c9c0a804d" })
+        let lesson = try XCTUnwrap(course.lessons.first { $0.title == "単語を読んで聞く" })
         let model = LessonViewModel(services: services, lesson: lesson)
         await model.open()
         for _ in 0..<3 { await model.act(expectedID:model.step?.id, expectedAnswered:model.currentResult != nil) }
@@ -182,3 +210,46 @@ final class PronunciationTests: XCTestCase {
         XCTAssertEqual(summary.studyCount, 4)
     }
 }
+
+#if targetEnvironment(simulator)
+extension PronunciationTests {
+    func testNoVoiceCannotUnlockAnswerAndDueListeningRestartsHidden() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let schemaURL = try XCTUnwrap(Bundle.main.url(forResource: "user-schema-v1", withExtension: "sql"))
+        let schema = try String(contentsOf: schemaURL, encoding: .utf8)
+        let url = try XCTUnwrap(Bundle.main.url(forResource: "content", withExtension: "sqlite"))
+        let content = try SQLiteContentRepository(url: url, allowFixture: false)
+        let metadata = try await content.metadata()
+        let progress = try SQLiteProgressRepository(url: folder.appendingPathComponent("user.sqlite"), schema: schema, datasetID: metadata.datasetID)
+        let services = AppContainer(content: content, progress: progress, metadata: metadata)
+
+        let questions = try await content.listeningQuestions(level:.intro,ids:nil)
+        let item = try XCTUnwrap(questions.first)
+        let scope = "practice:intro:0"
+        let initial = try await progress.beginListening(scope:scope,questions:[item],version:metadata.contentVersion,review:false)
+        let backend = FakeAudioBackend()
+        backend.hasKoreanVoice = false
+        let silent = KoreanAudioService(backend:backend,recordings:NoRecordings())
+        XCTAssertNotEqual(silent.availability(for:item.audio),.available)
+        try await captureNative("55",ListeningStudyView(services:services,level:.intro).environmentObject(silent))
+        let saved = try await progress.activeListening(scope:scope)
+        XCTAssertEqual(saved?.id,initial.id)
+        XCTAssertEqual(saved?.heard,false)
+        XCTAssertFalse(initial.mayAnswer)
+        let past = Date().addingTimeInterval(-7 * 86400)
+        let heard = try await progress.updateListening(initial,action:.played(.normal),now:past)
+        let answer = try XCTUnwrap(item.correctID ?? item.accepted.first)
+        _ = try await progress.updateListening(heard,action:.submit(answer),now:past)
+        let state = try await progress.reviewState(for:item.itemID,skill:"listening")
+        XCTAssertLessThanOrEqual(try XCTUnwrap(state).nextReviewAt,Date())
+        let due = try await progress.beginListening(scope:"review",questions:[item],version:metadata.contentVersion,review:true)
+        try await captureNative("40",ListeningStudyView(services:services,level:nil).environmentObject(KoreanAudioService()))
+        let restored = try await progress.activeListening(scope:"review")
+        XCTAssertEqual(restored?.id,due.id)
+        XCTAssertEqual(restored?.heard,false)
+        XCTAssertFalse(due.mayAnswer)
+    }
+}
+#endif

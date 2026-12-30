@@ -8,6 +8,84 @@ final class ListeningTests: XCTestCase {
     private func session(_ questions: [ListeningQuestion]) -> ListeningSession {
         ListeningSession(id:UUID(),scope:"test",questions:questions,contentVersion:10,isReview:false,startedAt:Date(),updatedAt:Date())
     }
+    func testCorrectionCounterAndReplayingCannotLeakAnswerIntoNextTurn() throws {
+        var s = session([question(.meaning), question(.korean)])
+        for _ in 0..<2 {
+            XCTAssertFalse(s.mayAnswer)
+            XCTAssertFalse(s.revealsChoices)
+            XCTAssertThrowsError(try s.apply(.submit("a"),at:Date()))
+            try s.apply(.played(.normal),at:Date())
+            XCTAssertTrue(s.mayAnswer)
+            try s.apply(.played(.slow),at:Date())
+            try s.apply(.submit("b"),at:Date())
+            XCTAssertFalse(s.mayAnswer)
+            try s.apply(.next,at:Date())
+        }
+        XCTAssertEqual(s.progressTitle,"1 / 2")
+        XCTAssertTrue(s.retrying)
+        XCTAssertFalse(s.revealsChoices)
+        try s.apply(.played(.normal),at:Date())
+        try s.apply(.submit("a"),at:Date())
+        try s.apply(.next,at:Date())
+        XCTAssertEqual(s.progressTitle,"2 / 2")
+        XCTAssertFalse(s.heard)
+        try s.apply(.played(.normal),at:Date())
+        try s.apply(.submit("b"),at:Date())
+        try s.apply(.next,at:Date())
+        XCTAssertTrue(s.completed)
+        XCTAssertEqual(s.retrySuccess,1)
+        XCTAssertEqual(s.correct,0)
+        XCTAssertEqual(s.wrong,2)
+    }
+
+    func testWrongOnlyDrillHasColdResumeAndNoCourseOrDueWrites() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
+        defer { try? FileManager.default.removeItem(at:folder) }
+        let path = folder.appendingPathComponent("user.sqlite")
+        let schema = try String(contentsOf:XCTUnwrap(Bundle.main.url(forResource:"user-schema-v1",withExtension:"sql")),encoding:.utf8)
+        func open() throws -> SQLiteProgressRepository { try SQLiteProgressRepository(url:path,schema:schema,datasetID:"ko-ja-core") }
+        let repo = try open()
+        let q = question(.meaning), now = Date()
+        var first = try await repo.beginListening(scope:"practice:intro",questions:[q],version:29,review:false)
+        first = try await repo.updateListening(first,action:.played(.normal),now:now)
+        first = try await repo.updateListening(first,action:.submit("b"),now:now)
+        first = try await repo.updateListening(first,action:.next,now:now)
+        first = try await repo.updateListening(first,action:.played(.slow),now:now)
+        first = try await repo.updateListening(first,action:.submit("a"),now:now)
+        first = try await repo.updateListening(first,action:.next,now:now)
+        XCTAssertTrue(first.completed)
+        let before = try await repo.reviewState(for:q.itemID,skill:"listening")
+        XCTAssertNotNil(before)
+        let ids = try await repo.recentMistakes(for:.listening)
+        XCTAssertEqual(ids,[q.itemID])
+        let scope = ListeningSession.mistakesScope
+        var practice = try await repo.beginListening(scope:scope,questions:[q],version:29,review:false)
+        XCTAssertTrue(practice.independent)
+        practice = try await repo.updateListening(practice,action:.played(.normal),now:now)
+        practice = try await repo.updateListening(practice,action:.submit("a"),now:now)
+        let cold = try open()
+        let loaded = try await cold.activeListening(scope:scope)
+        let restored = try XCTUnwrap(loaded)
+        XCTAssertEqual(restored.result,.correct)
+        XCTAssertEqual(restored.id,practice.id)
+        let finished = try await cold.updateListening(restored,action:.next,now:now)
+        XCTAssertTrue(finished.completed)
+        let after = try await cold.reviewState(for:q.itemID,skill:"listening")
+        XCTAssertEqual(after,before)
+        let persisted = try await cold.recentMistakes(for:.listening)
+        XCTAssertEqual(ids,persisted)
+        let db = try SQLiteConnection(url:path,readOnly:true)
+        XCTAssertEqual(try db.query("SELECT COUNT(*) AS n FROM listening_attempts").first?.integer("n"),2)
+        XCTAssertEqual(try db.query("SELECT COUNT(*) AS n FROM study_events WHERE session_id=?", [.text(practice.id.uuidString)]).first?.integer("n"),0)
+        var scheduled = try await cold.beginListening(scope:"review",questions:[q],version:29,review:true)
+        let due = try XCTUnwrap(before?.nextReviewAt)
+        scheduled = try await cold.updateListening(scheduled,action:.played(.normal),now:due)
+        _ = try await cold.updateListening(scheduled,action:.submit("a"),now:due)
+        let resolved = try await cold.recentMistakes(for:.listening)
+        XCTAssertTrue(resolved.isEmpty)
+    }
+
     func testDATA10ChoicesWaitForCompletedPlaybackAndSurviveResume() throws {
         for task in [ListeningTask.meaning,.korean,.comprehension] {
             var s = session([question(task),question(task)])
@@ -144,6 +222,15 @@ final class ListeningTests: XCTestCase {
                 all += questions
             }
         }
+        // Pin the authored DATA06 cohort; later DATA07 batches remain available.
+        struct Registry: Decodable { let id: String }
+        let registryURL = try XCTUnwrap(Bundle(for:Self.self).url(forResource:"data06-ids",withExtension:"json"))
+        let ids = Set(try JSONDecoder().decode([Registry].self,from:Data(contentsOf:registryURL)).map(\.id))
+        XCTAssertEqual(ids.count,80)
+        let later = all.filter { !ids.contains($0.itemID.rawValue) }
+        for q in later { try q.validate() }
+        all = all.filter { ids.contains($0.itemID.rawValue) }
+        XCTAssertEqual(Set(all.map { $0.itemID.rawValue }),ids)
         XCTAssertEqual(all.count,80)
         for task in [ListeningTask.meaning,.korean,.dictation,.comprehension] {
             XCTAssertEqual(all.filter { $0.task == task }.count,20)
@@ -237,7 +324,10 @@ final class ListeningTests: XCTestCase {
             }
             after = try XCTUnwrap(batches.last).0
         }
-        XCTAssertEqual(ids.count,1943)
+        let db = try SQLiteConnection(url:XCTUnwrap(Bundle.main.url(forResource:"content",withExtension:"sqlite")),readOnly:true)
+        let expected = try db.query("SELECT l.id FROM listening_items l JOIN content_items i ON i.id=l.id JOIN content_items e ON e.id=l.source_example_id JOIN questions q ON q.listening_id=l.id JOIN content_items qi ON qi.id=q.id WHERE i.level='lower_intermediate' AND i.is_active=1 AND e.is_active=1 AND qi.is_active=1")
+            .map { ContentID(rawValue:try $0.text("id")) }
+        XCTAssertEqual(ids,Set(expected)) // All current pages, independently of future batches.
         XCTAssertEqual(newCount,1821)
     }
 

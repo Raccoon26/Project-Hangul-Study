@@ -193,6 +193,24 @@ final class VocabularyPassTests: XCTestCase {
         let word = try await updatedContent.vocabularyCard(id: try XCTUnwrap(resumed.currentID))
         XCTAssertEqual(word.id, started.currentID)
     }
+    func testFiftyWordChapterAllocatesBoundedDisjointPartsAcrossReopen() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let contentURL = try XCTUnwrap(Bundle.main.url(forResource: "content", withExtension: "sqlite"))
+        let content = try SQLiteContentRepository(url: contentURL, allowFixture: false)
+        let progress = try repository(at: directory)
+        let catalog = VocabularySetCatalog(content: content, progress: progress)
+        let first = try await catalog.createChapterPart(level: .intro)
+        let second = try await catalog.createChapterPart(level: .intro)
+        let reopened = try repository(at: directory)
+        let next = VocabularySetCatalog(content: content, progress: reopened)
+        let third = try await next.createChapterPart(level: .intro)
+        let fourth = try await next.createChapterPart(level: .intro)
+        let parts = [first, second, third, fourth]
+        XCTAssertEqual(parts.map { $0.vocabularyIDs.count }, [20, 20, 10, 20])
+        XCTAssertEqual(Set(parts.flatMap { $0.vocabularyIDs }).count, 70)
+    }
     func testProductionCatalogAllocatesDisjointSetsAndReadsRealMeaningsExamplesNotes() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -308,4 +326,65 @@ final class VocabularyPassTests: XCTestCase {
         XCTAssertEqual(keptPass, pass)
     }
 
+}
+
+extension VocabularyPassTests {
+    func testLedgerCountsOnlyCommittedDecisionsAcrossRoundResume() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true)
+        defer { try? FileManager.default.removeItem(at:directory) }
+        let repo = try repository(at:directory)
+        let ids = (0..<3).map { _ in ContentID(rawValue:UUID().uuidString) }
+        let set = try await repo.createVocabularySet(level:.intro,ids:ids)
+        var pass = try await repo.beginVocabularySet(set.id,contentVersion:29,restart:false)
+        for decision in [VocabularyDecision.known,.learn,.learn] {
+            pass = try await repo.updateVocabularySession(pass.id,expectedRevision:pass.revision,
+                action:.expose(revision:1,contentVersion:29))
+            pass = try await repo.updateVocabularySession(pass.id,expectedRevision:pass.revision,action:.reveal)
+            pass = try await repo.updateVocabularySession(pass.id,expectedRevision:pass.revision,action:.decide(decision))
+        }
+        let reopened = try repository(at:directory)
+        let current = try await reopened.beginVocabularySet(set.id,contentVersion:29,restart:false)
+        XCTAssertEqual(pass,current)
+        let next = try await reopened.updateVocabularySession(pass.id,expectedRevision:pass.revision,action:.nextRound)
+        XCTAssertEqual(Set(next.order),Set(ids.dropFirst()))
+        let midway = try await reopened.updateVocabularySession(next.id,expectedRevision:next.revision,
+            action:.expose(revision:1,contentVersion:29))
+        let again = try repository(at:directory)
+        let saved = try await again.beginVocabularySet(set.id,contentVersion:29,restart:false)
+        XCTAssertEqual(saved,midway)
+        for _ in 0..<2 {
+            let snapshot = try await again.statistics(now:Date(),timeZone:StudyLedger.tokyo().timeZone)
+            XCTAssertEqual(snapshot.ledger.rounds.map(\.total),[2,3])
+            XCTAssertEqual(snapshot.ledger.rounds.map(\.known),[0,1])
+            XCTAssertEqual(snapshot.ledger.rounds.map(\.again),[0,2])
+            XCTAssertEqual(snapshot.ledger.rounds.map(\.finished),[false,true])
+            XCTAssertEqual(snapshot.ledger.spans.last?.actions,4)
+            XCTAssertEqual(snapshot.ledger.spans.last?.reviews,0)
+            XCTAssertEqual(snapshot.passedWords,0)
+        }
+        let unchanged = try await again.beginVocabularySet(set.id,contentVersion:29,restart:false)
+        XCTAssertEqual(unchanged,saved)
+    }
+}
+
+extension VocabularyPassTests {
+    func testNewWordAmountPreservesOldMembershipAndChapterBoundary() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
+        defer { try? FileManager.default.removeItem(at:folder) }
+        let content = try SQLiteContentRepository(url:XCTUnwrap(Bundle.main.url(forResource:"content",withExtension:"sqlite")),allowFixture:false)
+        let repo = try repository(at:folder)
+        let catalog = VocabularySetCatalog(content:content,progress:repo)
+        let first = try await catalog.createChapterPart(level:.intro,chapter:10)
+        let original = try await repo.beginVocabularySet(first.id,contentVersion:29,restart:false)
+        let reopened = try repository(at:folder)
+        let next = VocabularySetCatalog(content:content,progress:reopened)
+        var parts = [first]
+        for amount in [20,50,50,10] { parts.append(try await next.createChapterPart(level:.intro,chapter:amount)) }
+        XCTAssertEqual(parts.map { $0.vocabularyIDs.count },[10,10,20,10,10])
+        XCTAssertEqual(Set(parts.flatMap(\.vocabularyIDs)).count,60)
+        let after = try await reopened.beginVocabularySet(first.id,contentVersion:29,restart:false)
+        XCTAssertEqual(after,original)
+    }
 }

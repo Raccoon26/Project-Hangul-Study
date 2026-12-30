@@ -33,7 +33,7 @@ struct LessonSessionView: View {
     @StateObject private var model: LessonViewModel
     private enum Focus: Hashable { case prompt, feedback }
     @AccessibilityFocusState private var focus: Focus?
-    @ScaledMetric(relativeTo: .largeTitle) private var glyphSize: CGFloat = 88
+    @ScaledMetric(relativeTo: .largeTitle) private var glyphSize: CGFloat = 65
     let hasNext: Bool
     let nextTitle: String
     let onNext: () -> Void
@@ -45,7 +45,8 @@ struct LessonSessionView: View {
         VStack(spacing: 0) {
             header
             if !model.steps.isEmpty && !model.completed {
-                ProgressView(value: Double(model.index), total: Double(model.steps.count))
+                ProgressView(value: Double(model.index + 1), total: Double(model.steps.count))
+                    .tint(StudyTheme.primary)
                     .padding(.horizontal, 24).accessibilityLabel("レッスンの進み具合")
                     .accessibilityValue("\(model.index + 1) / \(model.steps.count)")
             }
@@ -63,7 +64,7 @@ struct LessonSessionView: View {
                             }.buttonStyle(.bordered).disabled(model.busy)
                         }
                     }
-                }.frame(maxWidth: 600, alignment: .leading).padding(24)
+                }.frame(maxWidth: 600, alignment: .leading).padding(20)
                     .frame(maxWidth: .infinity).id("lesson-top")
               }
               .onChange(of: model.session?.currentID) { _ in
@@ -88,6 +89,7 @@ struct LessonSessionView: View {
         .onChange(of: model.session?.currentID) { _ in audio.stop() }
         .onChange(of: audio.completedPlaybackCount) { _ in model.markAudioHeard() }
     }
+    @State private var practicing = false
     private var header: some View {
         HStack(alignment: .center, spacing: 12) {
             Button { audio.stop(); dismiss() } label: {
@@ -114,7 +116,9 @@ struct LessonSessionView: View {
                 .font(.title2).foregroundStyle(.secondary).frame(maxWidth: .infinity)
                 .multilineTextAlignment(.center).accessibilityLabel("学習用発音表記。" + pronunciation.readings.joined(separator: "、または、"))
         }
-        if let request = step.audio { audioControls(request, listening: step.requiresListening) }
+        if let request = step.audio, step.requiresListening {
+            audioControls(request, listening: true)
+        }
         Text(step.title).font(step.kind == .character ? .title2 : .title3).fontWeight(.medium)
             .accessibilityAddTraits(.isHeader).accessibilityFocused($focus, equals: .prompt)
         if step.kind == .quiz {
@@ -132,10 +136,8 @@ struct LessonSessionView: View {
                 }
             }
             if let result = model.currentResult {
-                VStack(alignment: .leading, spacing: 12) {
-                    Label(result.outcome == .correct ? "正解" : "もう一度確認しましょう",
-                          systemImage: result.outcome == .correct ? "checkmark" : "arrow.turn.up.left")
-                        .font(.headline).accessibilityAddTraits(.isHeader)
+                StudyFeedback(correct: result.outcome == .correct,
+                              title: result.outcome == .correct ? "正解" : "もう一度確認しましょう") {
                     if result.outcome != .correct, let correct = step.choices.first(where: { $0.id == step.correctChoiceID }) {
                         Text("正解：\(correct.text)")
                     }
@@ -147,11 +149,25 @@ struct LessonSessionView: View {
             if step.kind == .character || step.pronunciation?.showComposition == true {
                 let formulas = HangulComposition.formulas(for: step.symbol)
                 ForEach(formulas.indices, id: \.self) { index in
-                    Text(formulas[index]).font(.title2).frame(maxWidth: .infinity)
-                        .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                    StudyFormula(content: formulas[index])
                 }
             }
             Text(step.explanation).font(.body).lineSpacing(5).fixedSize(horizontal: false, vertical: true)
+            if let request = step.audio, !step.requiresListening {
+                audioControls(request, listening: false)
+            }
+            if !step.symbol.isEmpty && (step.kind == .character || step.pronunciation != nil) {
+                Button {
+                    audio.stop()
+                    practicing = true
+                } label: {
+                    Label("書いて覚える", systemImage: "pencil.line")
+                }
+                .buttonStyle(StudyActionStyle(primary: false))
+                .sheet(isPresented: $practicing) {
+                    HandwritingPractice(word: step.symbol, request: step.audio)
+                }
+            }
             if let pronunciation = step.pronunciation {
                 Text(pronunciation.context).font(.footnote).foregroundStyle(.secondary)
                 if !pronunciation.examples.isEmpty {
@@ -170,10 +186,7 @@ struct LessonSessionView: View {
         let availability = audio.availability(for: request)
         VStack(alignment: .leading, spacing: 8) {
             if availability == .available {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 16) { audioButtons(request) }
-                    VStack(alignment: .leading, spacing: 8) { audioButtons(request) }
-                }
+                LearningAudioControlRow { audioButtons(request) }
                 Text(request.source == .systemTTS ? "システム音声" : "確認用の録音音声")
                     .font(.caption).foregroundStyle(.secondary)
                 if listening && model.currentResult == nil && model.heardStepID != model.step?.id {
@@ -181,30 +194,27 @@ struct LessonSessionView: View {
                         .font(.subheadline).foregroundStyle(.secondary)
                 }
             } else if let message = availability.message {
-                Text(message).font(.subheadline).foregroundStyle(.secondary)
-                if listening { Text("記録は保存されています。この問題は音声を利用できるときに再開してください。").font(.footnote).foregroundStyle(.secondary) }
+                UnavailableSoundNote(message:message,requiresListening:listening)
             }
             if let message = audio.message { Text(message).font(.subheadline).foregroundStyle(.secondary) }
         }
     }
     @ViewBuilder private func audioButtons(_ request: LearningAudio) -> some View {
         Button { audio.play(request, speed: .normal) } label: {
-            Label("聞く", systemImage: "speaker.wave.2").frame(minHeight: 44)
+            Label("聞く", systemImage: "speaker.wave.2").fixedSize(horizontal:false,vertical:true).frame(maxWidth:.infinity,minHeight:44)
         }.accessibilityLabel("通常の速さで聞く")
-        Button("ゆっくり") { audio.play(request, speed: .slow) }.frame(minHeight: 44)
+        Button { audio.play(request,speed:.slow) } label: { Text("ゆっくり").fixedSize(horizontal:false,vertical:true).frame(maxWidth:.infinity,minHeight:44) }
             .accessibilityLabel("少しゆっくり聞く")
-        if audio.isPlaying {
-            Button { audio.stop() } label: { Label("停止", systemImage: "stop.fill").frame(minHeight: 44) }
-        }
+        Button { audio.stop() } label: { Text("停止").frame(maxWidth:.infinity,minHeight:44) }.disabled(!audio.isPlaying)
     }
     private var completion: some View {
-        VStack(alignment: .leading, spacing: 24) {
-            Text("完了").font(.largeTitle.weight(.semibold)).accessibilityAddTraits(.isHeader)
-            Text(model.lesson.title).font(.title2)
-            Text("\(model.correctCount) / \(model.quizCount) 正解").font(.title3).monospacedDigit()
-            Text("学習記録を保存しました。いつでも読み返せます。").foregroundStyle(.secondary)
+        VStack(spacing: 20) {
+            StudyResult(title: "完了", detail: model.lesson.title,
+                        rows: [("確認した項目", "\(model.steps.count)項目"),
+                               ("正解", "\(model.correctCount) / \(model.quizCount) 正解")])
+            Text("学習記録を保存しました。いつでも復習できます。")
             Button("もう一度") { audio.stop(); Task { await model.open(restart: true) } }
-                .buttonStyle(.bordered).controlSize(.large).disabled(model.busy)
+                .buttonStyle(StudyActionStyle(primary: false)).disabled(model.busy)
         }
     }
     private var bottomAction: some View {
@@ -216,13 +226,13 @@ struct LessonSessionView: View {
                     if hasNext { onNext() } else { dismiss() }
                 } label: {
                     Text(hasNext ? nextTitle : "学習一覧へ").frame(maxWidth: .infinity, minHeight: 28)
-                }.buttonStyle(.borderedProminent).controlSize(.large)
+                }.buttonStyle(StudyActionStyle())
                     .frame(maxWidth: 600).padding(16).disabled(model.busy)
             } else if let step = model.step {
                 let answered = model.currentResult != nil
                 Button { audio.stop(); Task { await model.act(expectedID:step.id, expectedAnswered:answered) } } label: {
                     Text(model.actionTitle).frame(maxWidth: .infinity, minHeight: 28)
-                }.buttonStyle(.borderedProminent).controlSize(.large)
+                }.buttonStyle(StudyActionStyle())
                     .frame(maxWidth: 600).padding(16).disabled(!model.canAct)
             }
         }.frame(maxWidth: .infinity).background(Color(uiColor: .systemBackground))

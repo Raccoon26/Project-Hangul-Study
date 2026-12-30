@@ -98,10 +98,14 @@ extension SQLiteProgressRepository {
         }
     }
     func curriculumResume() async throws -> CurriculumRoute? {
+        try await unfinishedRoutes().first
+    }
+
+    func unfinishedRoutes() async throws -> [CurriculumRoute] {
         // Latest committed activity across modules. Default Codable dates use the 2001 epoch.
         // Legacy production snapshots fall back to their latest persisted learning event.
         // No progress snapshot is rewritten.
-        guard let r = try db.query("""
+        return try db.query("""
         SELECT kind,target,level FROM (
           SELECT 'vocabulary' AS kind,v.id AS target,v.level,1 AS priority,s.updated_at AS recent
           FROM vocabulary_sessions s JOIN vocabulary_sets v ON v.id=s.set_id WHERE s.status='active'
@@ -110,10 +114,11 @@ extension SQLiteProgressRepository {
           UNION ALL SELECT 'listening',scope,NULL,4,COALESCE(json_extract(state_json,'$.updatedAt')+978307200,0) FROM listening_sessions WHERE completed=0
           UNION ALL SELECT 'lesson',lesson_id,NULL,5,updated_at FROM lesson_sessions WHERE status='active'
           UNION ALL SELECT CASE WHEN skill IN ('vocabulary_practice','grammar_practice') THEN 'practice' ELSE 'review' END,CASE WHEN skill IN ('vocabulary_practice','grammar_practice') THEN id ELSE skill END,NULL,6,updated_at FROM review_sessions WHERE status='active'
-        ) ORDER BY recent DESC,priority,target LIMIT 1
-        """).first else { return nil }
-        let levelText = r["level"]?.string
-        return CurriculumRoute(kind:try r.text("kind"),target:try r.text("target"),level:levelText.flatMap { LearningLevel(rawValue:$0) })
+        ) ORDER BY recent DESC,priority,target
+        """).map { row in
+            let level = row["level"]?.string.flatMap(LearningLevel.init(rawValue:))
+            return CurriculumRoute(kind:try row.text("kind"),target:try row.text("target"),level:level)
+        }
     }
     func curriculumCounts(ids: [ContentID], kind: String) async throws -> (Int,Int) {
         guard !ids.isEmpty else { return (0,0) }

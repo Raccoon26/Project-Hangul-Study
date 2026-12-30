@@ -1,6 +1,8 @@
 import Foundation
 
 protocol ContentRepository: Sendable {
+    func dictionaryPage(_ query: String, filter: DictionaryFilter, offset: Int) async throws -> [LookupEntry]
+    func examples(matching: String, ids: [String], offset: Int) async throws -> [Example]
     func lookup(_ term: String, offset: Int) async throws -> [LookupEntry]
     func lookupEntry(_ reference: LookupReference) async throws -> LookupEntry?
     func vocabularyDetail(id: ContentID) async throws -> VocabularyDetail
@@ -42,11 +44,16 @@ protocol ProgressRepository: Sendable {
     func isFavorite(_ reference: LookupReference) async throws -> Bool
     func setFavorite(_ reference: LookupReference, enabled: Bool) async throws
     func rememberLookup(_ reference: LookupReference, now: Date) async throws
+    func reviewPlan(now: Date, timeZoneID: String) async throws -> ReviewPlan
+    func recentMistakes(for area: MistakeArea) async throws -> [ContentID]
+    func reviewResults(_ id: UUID) async throws -> ReviewResults
+    func activePractice(kind: LookupKind) async throws -> ReviewSession?
     func beginLookupPractice(ids: [ContentID], kind: LookupKind, now: Date) async throws -> ReviewSession
 
     func curriculumProfile() async throws -> CurriculumProfile?
     func saveCurriculumProfile(_ value: CurriculumProfile) async throws
     func curriculumResume() async throws -> CurriculumRoute?
+    func unfinishedRoutes() async throws -> [CurriculumRoute]
     func curriculumCounts(ids: [ContentID], kind: String) async throws -> (Int,Int)
     func diagnosticSession() async throws -> DiagnosticSession?
     func beginDiagnostic(items: [DiagnosticItem], version: Int, restart: Bool) async throws -> DiagnosticSession
@@ -58,9 +65,11 @@ protocol ProgressRepository: Sendable {
     func deferUnavailableListening(ids: [ContentID], contentVersion: Int) async throws
     func beginListening(scope: String, questions: [ListeningQuestion], version: Int, review: Bool) async throws -> ListeningSession
     func updateListening(_ expected: ListeningSession, action: ListeningAction, now: Date) async throws -> ListeningSession
+    func saveListeningDraft(_ expected: ListeningSession, text: String, sequence: Int) async throws
     func activeProduction(scope: ContentID) async throws -> ProductionSession?
     func beginProduction(scope: ContentID, questions: [ProductionQuestion], version: Int) async throws -> ProductionSession
     func updateProduction(_ expected: ProductionSession, answer: String?) async throws -> ProductionSession
+    func saveProductionDraft(_ expected: ProductionSession, text: String, sequence: Int) async throws
     func grammarStatuses(ids: [ContentID]) async throws -> [GrammarLessonStatus]
     func beginGrammar(lesson: ContentID, ids: [ContentID], contentVersion: Int, restart: Bool) async throws -> GrammarSession
     func grammarSession(id: UUID) async throws -> GrammarSession

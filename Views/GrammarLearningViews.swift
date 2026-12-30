@@ -76,22 +76,38 @@ struct GrammarStudyView: View {
                 Spacer()
                 if let s = model.session { Text("\(s.round)周目 · \(min(s.position + 1,s.order.count))/\(s.order.count)").font(.caption).monospacedDigit() }
             }.padding(.horizontal, 12)
-            if let s = model.session { ProgressView(value: Double(s.position), total: Double(s.order.count)).padding(.horizontal,24).accessibilityLabel("回読の進み具合") }
+            if let s = model.session, !s.completed && !s.nextRound {
+                ProgressView(value: Double(s.position + 1), total: Double(s.order.count))
+                    .tint(StudyTheme.primary).padding(.horizontal, 20)
+                    .accessibilityLabel("周回の進み具合")
+                    .accessibilityValue("\(s.position + 1) / \(s.order.count)")
+            }
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 24) {
                         if let s = model.session {
                             if s.completed {
-                                Text("完了").font(.largeTitle)
-                                Text("\(s.round)周で\(s.ids.count)項目を確認しました")
-                                Text("\(s.correctCount) / \(s.correctCount + s.wrongCount) 正解")
+                                StudyResult(title: "完了", detail: "文法学習が終わりました",
+                                            rows: [("確認した文法", "\(s.ids.count)項目"),
+                                                   ("周回", "\(s.round)周"),
+                                                   ("正解", "\(s.correctCount) / \(s.correctCount + s.wrongCount) 正解")])
                                 Text("復習予定を保存しました。予定日になったら「今日の復習」で確認できます。").foregroundStyle(.secondary)
                                 Button("もう一度学ぶ") { Task { await model.open(restart: true) } }.frame(minHeight:44)
                             } else if s.nextRound {
-                                Text("\(s.round)周目が終わりました").font(.title2)
-                                Text("次は、まだ覚えたい\(s.deferred.count)項目だけ確認します。")
+                                StudyResult(title: "\(s.round)周目が終了しました",
+                                            detail: "まだ覚えていない文法だけを次の周回で確認します。",
+                                            rows: [("確認した文法", "\(s.order.count)項目"),
+                                                   ("要復習", "\(s.deferred.count)項目")],
+                                            finished: false)
                             } else if let card = model.card {
-                                if s.page < 3 {
+                                if s.page == 0 {
+                                    Text(card.pattern)
+                                        .font(.largeTitle.bold()).multilineTextAlignment(.center)
+                                        .frame(maxWidth: .infinity).padding(.vertical, 30)
+                                        .accessibilityAddTraits(.isHeader)
+                                    Text("意味と使い方を思い出しましょう。")
+                                        .frame(maxWidth: .infinity).multilineTextAlignment(.center)
+                                } else if s.page < 3 {
                                     GrammarExplanationView(card: card, page: s.page)
                                     if s.page == 2 && !card.relatedWords.isEmpty {
                                         DisclosureGroup("例文の単語を確認") {
@@ -107,8 +123,12 @@ struct GrammarStudyView: View {
                                     GrammarQuestionView(question: q, selected: s.selected, seed: s.seed &+ UInt64(s.round)) { choice in Task { await model.send(.answer(choice), expectedRevision:s.revision) } }
                                 } else {
                                     Text(card.pattern).font(.largeTitle).accessibilityAddTraits(.isHeader)
-                                    Text(card.meaning).font(.title2)
-                                    Text("意味と使い方を、自分で思い出せますか？").foregroundStyle(.secondary)
+                                    Text("意味と使い方を覚えていますか？").font(.title3)
+                                    StudyFormula(content: card.meaning)
+                                    if s.missedOnCard == true {
+                                        Label("問題に間違いがあったため、次の周回でもう一度確認します。", systemImage: "arrow.clockwise")
+                                            .font(.body)
+                                    }
                                 }
                             }
                         }
@@ -132,27 +152,36 @@ struct GrammarStudyView: View {
             .onChange(of: model.session?.revision) { _ in audio.stop() }
             .onChange(of: phase) { if $0 != .active { audio.stop() } }
     }
-    @ViewBuilder private func recallButtons(revision: Int) -> some View {
-        Button("覚える") { Task { await model.send(.decide(false), expectedRevision:revision) } }.frame(minHeight:44)
-        Button("覚えてる") { Task { await model.send(.decide(true), expectedRevision:revision) } }.frame(minHeight:44)
+    @ViewBuilder private func recallButtons(_ state: GrammarSession) -> some View {
+        Button("覚える") {
+            Task { await model.send(state.selfAssessment(remembered: false), expectedRevision: state.revision) }
+        }.buttonStyle(StudyActionStyle(primary: false))
+        Button("覚えてる") {
+            Task { await model.send(state.selfAssessment(remembered: true), expectedRevision: state.revision) }
+        }
+        .buttonStyle(StudyActionStyle())
+        .disabled(state.missedOnCard == true)
     }
     private var actions: some View {
         VStack {
             Divider()
             if model.error == nil, let s = model.session {
-                if s.completed { Button("レッスン一覧へ") { dismiss() }.buttonStyle(.borderedProminent) }
-                else if s.nextRound { Button("次の回読へ") { Task { await model.send(.nextRound, expectedRevision:s.revision) } }.buttonStyle(.borderedProminent) }
+                if s.completed { Button("レッスン一覧へ") { dismiss() } }
+                else if s.nextRound { Button("次の回読へ") { Task { await model.send(.nextRound, expectedRevision:s.revision) } } }
                 else if s.page == 4 {
                     ViewThatFits(in:.horizontal) {
-                        HStack { recallButtons(revision:s.revision) }
-                        VStack(spacing:8) { recallButtons(revision:s.revision) }
-                    }.buttonStyle(.bordered)
+                        HStack { recallButtons(s) }
+                        VStack(spacing:8) { recallButtons(s) }
+                    }
                 } else {
                     Button(s.page == 2 ? "問題へ" : "次へ") { Task { await model.send(.next, expectedRevision:s.revision) } }
-                        .buttonStyle(.borderedProminent).disabled(s.page == 3 && s.selected == nil)
+                        .disabled(s.page == 3 && s.selected == nil)
                 }
             }
-        }.controlSize(.large).frame(maxWidth:.infinity, minHeight:60).padding(.bottom,12).background(Color(uiColor:.systemBackground))
+        }
+        .buttonStyle(StudyActionStyle())
+        .padding(.horizontal, 18).frame(maxWidth: 600).frame(maxWidth: .infinity)
+        .padding(.bottom, 12).background(Color(uiColor:.systemBackground))
     }
 }
 
@@ -160,12 +189,16 @@ struct GrammarStudyView: View {
 struct GrammarExplanationView: View {
     let card: GrammarCard
     let page: Int
-    @ScaledMetric(relativeTo:.largeTitle) private var size: CGFloat = 42
     var body: some View {
         VStack(alignment:.leading, spacing:24) {
-            Text(card.pattern).font(.system(size:size,weight:.medium)).fixedSize(horizontal:false,vertical:true).accessibilityAddTraits(.isHeader)
-            if page == 0 {
-                Text(card.meaning).font(.title2)
+            Text(card.pattern).font(.title.bold()).fixedSize(horizontal:false,vertical:true).accessibilityAddTraits(.isHeader)
+            if page == 0 || page == 1 {
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    Text("意味").font(.subheadline.bold()).foregroundStyle(StudyTheme.accent)
+                    Text(card.meaning).font(.title3.weight(.semibold))
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(16).background(StudyTheme.accent.opacity(0.10), in: RoundedRectangle(cornerRadius: 8))
                 Text(card.explanation)
                 if !card.prerequisites.isEmpty {
                     DisclosureGroup("先に確認したい形") {
@@ -181,12 +214,13 @@ struct GrammarExplanationView: View {
                         }.padding(.top,12)
                     }
                 }
-            } else if page == 1 {
-                Text("形と使い方").font(.headline)
-                Text(card.form).font(.title3)
+            }
+            if page == 1 {
+                Text("形と使い方").font(.headline).accessibilityAddTraits(.isHeader)
+                StudyFormula(content: card.form)
                 if let constraints = card.constraints { Text(constraints).foregroundStyle(.secondary) }
                 if let note = card.note { Text("ポイント").font(.headline); Text(note) }
-            } else {
+            } else if page == 2 {
                 ForEach(card.examples) { GrammarExampleView(example:$0) }
                 if !card.comparisons.isEmpty {
                     DisclosureGroup("似た表現との違い") {
@@ -223,11 +257,14 @@ struct GrammarExampleView: View {
             } else if let message = audio.availability(for:request).message { Text(message).font(.footnote) }
             if let message = audio.message { Text(message).font(.footnote) }
         }
+        .frame(maxWidth: .infinity, alignment: .leading).padding(16)
+        .background(StudyTheme.pale, in: RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(StudyTheme.border))
     }
     @ViewBuilder private var buttons: some View {
-        Button { audio.play(request,speed:.normal) } label: { Label("聞く",systemImage:"speaker.wave.2").frame(minHeight:44) }.accessibilityLabel("例文を通常の速さで聞く")
-        Button("ゆっくり") { audio.play(request,speed:.slow) }.frame(minHeight:44)
-        if audio.isPlaying { Button("停止") { audio.stop() }.frame(minHeight:44) }
+        Button { audio.play(request,speed:StudyDisplay.speed()) } label: { Label("聞く",systemImage:"speaker.wave.2").fixedSize(horizontal:false,vertical:true).frame(maxWidth:.infinity,minHeight:44) }.accessibilityLabel("例文を通常の速さで聞く")
+        Button { audio.play(request,speed:.slow) } label: { Text("ゆっくり").fixedSize(horizontal:false,vertical:true).frame(maxWidth:.infinity,minHeight:44) }
+        Button { audio.stop() } label: { Text("停止").frame(maxWidth:.infinity,minHeight:44) }.disabled(!audio.isPlaying)
     }
 }
 @MainActor
@@ -238,7 +275,7 @@ struct GrammarQuestionView: View {
     let answer: (String) -> Void
     var body: some View {
         VStack(alignment:.leading,spacing:20) {
-            Text(question.prompt).font(.title3)
+            Text(question.prompt).font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
             if let korean = question.korean { Text(korean).font(.largeTitle).fixedSize(horizontal:false,vertical:true) }
             ForEach(QuizOptions.ordered(question.choices,seed:seed,contentID:question.id)) { choice in
                 Button { answer(choice.id) } label: {
@@ -247,12 +284,20 @@ struct GrammarQuestionView: View {
                         Spacer()
                         if selected == choice.id { Image(systemName:"checkmark.circle").accessibilityLabel("選択した答え") }
                     }.frame(maxWidth:.infinity,minHeight:44)
-                }.buttonStyle(.bordered).disabled(selected != nil)
+                    .padding(.horizontal, 14).padding(.vertical, 6)
+                    .background(selected == choice.id ? StudyTheme.pale : Color(uiColor: .systemBackground),
+                                in: RoundedRectangle(cornerRadius: 8))
+                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(selected == choice.id ? StudyTheme.primary : StudyTheme.border))
+                    .contentShape(Rectangle())
+                }.buttonStyle(.plain).disabled(selected != nil)
+                    .accessibilityAddTraits(selected == choice.id ? .isSelected : [])
             }
             if let selected = selected {
-                Label(question.isCorrect(selected) ? "正解" : "もう一度確認しましょう",systemImage:question.isCorrect(selected) ? "checkmark" : "arrow.uturn.backward").font(.headline)
-                if let correct = question.choices.first(where: { $0.id == question.correctID }) { Text("正しい答え：\(correct.text)") }
-                Text(question.explanation).foregroundStyle(.secondary)
+                StudyFeedback(correct: question.isCorrect(selected),
+                              title: question.isCorrect(selected) ? "正解" : "もう一度確認しましょう") {
+                    if let correct = question.choices.first(where: { $0.id == question.correctID }) { Text("正しい答え：\(correct.text)") }
+                    Text(question.explanation).foregroundStyle(.secondary)
+                }
             }
         }
     }

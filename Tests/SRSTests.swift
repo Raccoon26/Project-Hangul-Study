@@ -254,3 +254,29 @@ final class SRSTests: XCTestCase {
     }
 
 }
+
+#if targetEnvironment(simulator)
+extension SRSTests {
+    @MainActor
+    func testRetiredCardKeepsItsOriginalScheduleOnDeferral() async throws {
+        let repo = try repository()
+        let content = try SQLiteContentRepository(url:XCTUnwrap(Bundle.main.url(forResource:"content",withExtension:"sqlite")),allowFixture:false)
+        let services = AppContainer(content:content,progress:repo,metadata:try await content.metadata())
+        let pass = try await completeSet(repo,count:1)
+        let id = pass.vocabularyIDs[0]
+        let before = try await repo.reviewState(for:id,skill:"vocabulary")
+        let review = try await repo.beginReview(now:XCTUnwrap(before).nextReviewAt,limit:20)
+        let model = ReviewViewModel(services:services)
+        await model.open()
+        XCTAssertEqual(model.unavailableID,id)
+        try await captureNative("57",ReviewSessionView(services:services).environmentObject(KoreanAudioService()))
+        await model.deferUnavailable(expectedID:id)
+        let cold = try repository()
+        let resumed = try await cold.reviewSession(review.id)
+        XCTAssertEqual(resumed.deferredCount,1)
+        XCTAssertEqual(resumed.completedCount,0)
+        let after = try await cold.reviewState(for:id,skill:"vocabulary")
+        XCTAssertEqual(before,after)
+    }
+}
+#endif
