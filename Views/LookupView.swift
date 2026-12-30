@@ -4,7 +4,33 @@ import SwiftUI
 struct LookupView: View {
     @EnvironmentObject private var app: AppModel
     @StateObject private var model = LookupViewModel()
+    @AppStorage("dictionary.local.v1") private var library = Data()
+    private var history: SearchLibrary { SearchLibrary.read(library) }
+    private func remember() {
+        var next = history
+        next.remember(model.term)
+        if let data = try? JSONEncoder().encode(next) { library = data }
+    }
     @FocusState private var searchFocused: Bool
+    @Environment(\.dynamicTypeSize) private var textSize
+    private var categoryButtons: some View {
+        ForEach(DictionaryFilter.allCases) { type in
+            Button {
+                searchFocused = false
+                model.filter = type
+            } label: {
+                StudyLabel(text:type.rawValue,style:.headline)
+                    .fixedSize(horizontal:false,vertical:true)
+                    .frame(maxWidth:.infinity,minHeight:44,alignment:.center)
+                    .contentShape(Rectangle())
+                    .overlay(alignment:.bottom) {
+                        if model.filter == type { Rectangle().fill(StudyTheme.primary).frame(height:3) }
+                    }
+            }.buttonStyle(.plain)
+                .accessibilityLabel(type.rawValue)
+                .accessibilityAddTraits(type == model.filter ? .isSelected : [])
+        }
+    }
     private var searchText: Binding<String> {
         Binding(get:{ model.term },set:{ value in
             // A multiline field wraps large text, but Return still submits the
@@ -12,7 +38,7 @@ struct LookupView: View {
             if value.rangeOfCharacter(from:.newlines) != nil {
                 model.term = value.components(separatedBy:.newlines).joined(separator:" ")
                     .trimmingCharacters(in:.whitespacesAndNewlines)
-                searchFocused = false
+                searchFocused = false; remember()
             } else { model.term = value }
         })
     }
@@ -21,7 +47,7 @@ struct LookupView: View {
             if let services = app.container {
                 results(services)
                     .scrollDismissesKeyboard(.interactively)
-                    .task(id:model.term) { await model.search(services:services) }
+                    .task(id:model.filter.rawValue + ":" + model.term) { await model.search(services:services) }
             }
         }.navigationTitle("検索").navigationBarTitleDisplayMode(.inline)
     }
@@ -36,7 +62,7 @@ struct LookupView: View {
                     .contentShape(Rectangle())
                     .onTapGesture { searchFocused = true }
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
-                    .submitLabel(.search).onSubmit { searchFocused = false }
+                    .submitLabel(.search).onSubmit { searchFocused = false; remember() }
                     .accessibilityIdentifier("dictionary-search")
                     .accessibilityLabel("韓国語・日本語で検索")
                 if !model.term.isEmpty {
@@ -44,16 +70,60 @@ struct LookupView: View {
                 }
             }
             Section {
-                NavigationLink { SavedContentView(services:services) } label: { Text("保存した項目・苦手な項目").fixedSize(horizontal:false,vertical:true) }
+                if textSize >= .xxLarge {
+                    LazyVGrid(columns:[GridItem(.adaptive(minimum:120),spacing:12)],spacing:8) { categoryButtons }
+                } else {
+                    HStack(spacing:12) { categoryButtons }
+                }
             }
             if model.term.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
-                Text("韓国語か日本語で、単語や文法を探せます。").foregroundStyle(Color.primary)
-                NavigationLink("最近見た項目") { SavedContentView(services:services,initial:.recent) }
+                if !history.searches.isEmpty {
+                    Section {
+                        StudyLabel(text:"最近の検索",style:.headline).accessibilityAddTraits(.isHeader)
+                        ForEach(history.searches,id:\.self) { query in
+                            Button { model.term = query; searchFocused = false } label: {
+                                HStack(alignment:.firstTextBaseline,spacing:10) {
+                                    Image(systemName:"clock").foregroundStyle(StudyTheme.dark).accessibilityHidden(true)
+                                    StudyLabel(text:query)
+                                }.frame(maxWidth:.infinity,minHeight:44,alignment:.leading)
+                                .contentShape(Rectangle())
+                            }.buttonStyle(.plain).accessibilityLabel(query)
+                        }
+                        Button {
+                            var copy = history
+                            copy.searches = []
+                            if let data = try? JSONEncoder().encode(copy) { library = data }
+                        } label: {
+                            StudyLabel(text:"検索履歴を消去").frame(maxWidth:.infinity,minHeight:44,alignment:.leading)
+                        }.buttonStyle(.plain)
+                    }
+                }
+                NavigationLink { SavedContentView(services:services) } label: { StudyLabel(text:"保存した項目・苦手な項目") }.learningRow()
+                NavigationLink { ExampleBookmarks(services:services) } label: { StudyLabel(text:"保存した例文") }.learningRow()
+                NavigationLink { SavedContentView(services:services,initial:.recent) } label: { StudyLabel(text:"最近見た項目") }.learningRow()
             } else {
                 if model.busy { ProgressView("検索中") }
-                if !model.busy && model.entries.isEmpty && model.error == nil { Text("見つかりませんでした。基本形や短い言葉でも検索できます。").foregroundStyle(Color.primary) }
-                ForEach(model.entries) { entry in
-                    NavigationLink { LookupDetailView(services:services,reference:entry.reference) } label: { LookupRow(entry:entry) }
+                if !model.busy && model.entries.isEmpty && model.examples.isEmpty && model.error == nil { Text("見つかりませんでした。基本形や短い言葉でも検索できます。").foregroundStyle(Color.primary) }
+                ForEach(LookupKind.allCases,id:\.self) { kind in
+                    let rows = model.entries.filter { $0.reference.kind == kind }
+                    if !rows.isEmpty {
+                        Section(kind.title) {
+                            ForEach(rows) { entry in
+                                NavigationLink { LookupDetailView(services:services,reference:entry.reference).onAppear { remember() } } label: {
+                                    LookupRow(entry:entry)
+                                }
+                            }
+                        }
+                    }
+                }
+                if !model.examples.isEmpty {
+                    Section("例文") {
+                        ForEach(model.examples) { example in
+                            NavigationLink { SentenceDetail(example:example).onAppear { remember() } } label: {
+                                SentenceLabel(example:example)
+                            }
+                        }
+                    }
                 }
                 if model.more { Button("さらに表示") { Task { await model.next(services:services) } }.tint(.primary).disabled(model.busy).frame(minHeight:44) }
             }

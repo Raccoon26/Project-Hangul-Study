@@ -262,7 +262,7 @@ struct GrammarExampleView: View {
         .overlay(RoundedRectangle(cornerRadius: 8).stroke(StudyTheme.border))
     }
     @ViewBuilder private var buttons: some View {
-        Button { audio.play(request,speed:.normal) } label: { Label("聞く",systemImage:"speaker.wave.2").fixedSize(horizontal:false,vertical:true).frame(maxWidth:.infinity,minHeight:44) }.accessibilityLabel("例文を通常の速さで聞く")
+        Button { audio.play(request,speed:StudyDisplay.speed()) } label: { Label("聞く",systemImage:"speaker.wave.2").fixedSize(horizontal:false,vertical:true).frame(maxWidth:.infinity,minHeight:44) }.accessibilityLabel("例文を通常の速さで聞く")
         Button { audio.play(request,speed:.slow) } label: { Text("ゆっくり").fixedSize(horizontal:false,vertical:true).frame(maxWidth:.infinity,minHeight:44) }
         Button { audio.stop() } label: { Text("停止").frame(maxWidth:.infinity,minHeight:44) }.disabled(!audio.isPlaying)
     }

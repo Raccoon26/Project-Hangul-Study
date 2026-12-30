@@ -10,28 +10,44 @@ final class LookupViewModel: ObservableObject {
     private var generation = UUID()
     private var loadedTerm = ""
     private var offset = 0
+    @Published var filter = DictionaryFilter.all
+    @Published private(set) var examples: [Example] = []
+    private var loadedFilter = DictionaryFilter.all
+
     func search(services: AppContainer) async {
-        let token = UUID(); generation = token
-        let requested = term
-        entries = []; offset = 0; more = false; error = nil; busy = true
-        defer { if generation == token { busy = false } }
-        do {
-            try await Task.sleep(nanoseconds:300_000_000)
-            try Task.checkCancellation()
-            let rows = try await services.content.lookup(requested,offset:0)
-            try Task.checkCancellation()
-            guard generation == token, term == requested else { return }
-            entries = rows; loadedTerm = requested; offset = rows.count; more = rows.count == 30
-        } catch is CancellationError {} catch { if generation == token { self.error = LearningErrorMessage.message(for: error) } }
+        await page(services, reset:true)
     }
     func next(services: AppContainer) async {
-        guard !busy, more, term == loadedTerm else { return }
-        busy = true; let token = generation
+        guard !busy, more, loadedTerm == term, loadedFilter == filter else { return }
+        await page(services, reset:false)
+    }
+    private func page(_ services: AppContainer, reset: Bool) async {
+        let token = UUID(), requested = term, category = filter
+        generation = token
+        if reset {
+            entries = []; examples = []; offset = 0; more = false
+        }
+        busy = true; error = nil
         defer { if token == generation { busy = false } }
+        let text = requested.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        guard text.count <= 100, !text.contains("\0") else {
+            error = "検索語は100文字以内で入力してください。"
+            return
+        }
         do {
-            let rows = try await services.content.lookup(loadedTerm,offset:offset)
-            guard generation == token, term == loadedTerm else { return }
-            entries += rows; offset += rows.count; more = rows.count == 30; error = nil
-        } catch { if token == generation { self.error = LearningErrorMessage.message(for: error) } }
+            if reset { try await Task.sleep(nanoseconds:300_000_000) }
+            let rows = try await services.content.dictionaryPage(text,filter:category,offset:offset)
+            let samples = category == .examples || category == .all
+                ? try await services.content.examples(matching:text,ids:[],offset:offset) : []
+            try Task.checkCancellation()
+            guard generation == token, requested == term, category == filter else { return }
+            entries += rows
+            examples += samples
+            loadedTerm = requested; loadedFilter = category
+            offset += 30; more = rows.count == 30 || samples.count == 30
+        } catch is CancellationError {} catch {
+            if generation == token { self.error = LearningErrorMessage.message(for:error) }
+        }
     }
 }

@@ -134,3 +134,60 @@ final class StoreKitPurchaseTests: XCTestCase {
         XCTAssertTrue(unwritable.message?.contains("保存できませんでした") == true)
     }
 }
+
+extension StoreKitPurchaseTests {
+    func testCatalogExplicitRetryUsesLocalPriceAndNeverGrantsEntitlement() async throws {
+        let session = try await localSession()
+        var calls = 0
+        let service = PurchaseService(cache:FailedCache()) { ids in
+            calls += 1
+            if calls == 1 { throw URLError(.notConnectedToInternet) }
+            return try await Product.products(for:ids)
+        }
+        await service.loadProduct()
+        XCTAssertEqual(calls,1)
+        XCTAssertNil(service.product)
+        XCTAssertNotNil(service.message)
+        XCTAssertEqual(service.state,.verificationFailed)
+        await service.loadProduct()
+        let product = try XCTUnwrap(service.product)
+        XCTAssertEqual(product.id,MonetizationConfiguration.productID)
+        XCTAssertFalse(product.displayPrice.isEmpty)
+        XCTAssertNil(service.message)
+        XCTAssertFalse(service.loadingProduct)
+        XCTAssertEqual(calls,2)
+        XCTAssertTrue(session.allTransactions().isEmpty)
+        XCTAssertFalse(service.state.permitsAds)
+    }
+}
+
+extension StoreKitPurchaseTests {
+    func testLocalCatalogCancellationPendingAndFailureKeepEntitlementUnchanged() async throws {
+        let session = try await localSession()
+        #if targetEnvironment(simulator)
+        XCTAssertEqual(PurchaseCacheStore().write(nil),errSecSuccess)
+        defer { session.clearTransactions(); PurchaseCacheStore().write(nil) }
+        #endif
+        let products = try await Product.products(for:[MonetizationConfiguration.productID])
+        let product = try XCTUnwrap(products.first)
+        for outcome in ["cancel","pending","error"] {
+            let service = PurchaseService(placeOrder: { item in
+                XCTAssertEqual(item.id,product.id)
+                switch outcome {
+                case "cancel": return .userCancelled
+                case "pending": return .pending
+                default: throw URLError(.cannotConnectToHost)
+                }
+            },fetchProducts:{ _ in [product] })
+            await service.refresh(authoritativeSync:true)
+            XCTAssertEqual(service.state,.free)
+            await service.loadProduct()
+            await service.purchase()
+            XCTAssertFalse(service.state.protectsPurchase)
+            XCTAssertFalse(service.busy)
+            let text = try XCTUnwrap(service.message)
+            XCTAssertTrue(text.contains(outcome == "cancel" ? "キャンセル" : outcome == "pending" ? "承認" : "完了できません"))
+            XCTAssertTrue(session.allTransactions().isEmpty)
+        }
+    }
+}

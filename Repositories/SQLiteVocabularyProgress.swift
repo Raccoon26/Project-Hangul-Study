@@ -101,7 +101,12 @@ extension SQLiteProgressRepository {
         try db.transaction {
             let previous = try readVocabularySession(id)
             guard previous.revision == expectedRevision else { throw VocabularyStudyError.staleState }
-            let state = try VocabularyPassEngine.applying(action, to: previous)
+            var state = try VocabularyPassEngine.applying(action, to: previous)
+            if case .nextRound = action {
+                // Only a newly created round can take a new order. A resumed one is immutable.
+                state.order = StudyDisplay.orderedRetries(state.order,deferred:previous.deferred)
+                try state.validate()
+            }
             if state == previous { return state }
             switch action {
             case .expose(let contentRevision, let contentVersion):

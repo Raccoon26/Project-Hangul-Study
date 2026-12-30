@@ -3,20 +3,26 @@ import SwiftUI
 @MainActor
 struct RootView: View {
     @EnvironmentObject private var model: AppModel
+    @AppStorage(StudyDisplay.start) private var start = 0
+    @State private var tab = 0
+    @State private var started = false
     var body: some View {
         Group {
             if let services = model.container {
-                TabView {
+                TabView(selection:$tab) {
                     NavigationStack { LearnView() }
-                        .tabItem { Label("ホーム", systemImage: "house.fill") }
+                        .tabItem { Label("ホーム", systemImage: "house.fill") }.tag(0)
                     NavigationStack { CurriculumView(services: services) }
-                        .tabItem { Label("学習", systemImage: "book") }
+                        .tabItem { Label("学習", systemImage: "book") }.tag(1)
                     NavigationStack { CurriculumReviewView(services: services) }
-                        .tabItem { Label("復習", systemImage: "arrow.triangle.2.circlepath") }
+                        .tabItem { Label("復習", systemImage: "arrow.triangle.2.circlepath") }.tag(2)
                     NavigationStack { LookupView() }
-                        .tabItem { Label("検索", systemImage: "magnifyingglass") }
+                        .tabItem { Label("検索", systemImage: "magnifyingglass") }.tag(3)
                     NavigationStack { RecordsView() }
-                        .tabItem { Label("記録", systemImage: "chart.bar.fill") }
+                        .tabItem { Label("記録", systemImage: "chart.bar.fill") }.tag(4)
+                }
+                .onAppear {
+                    if !started { tab = (0...4).contains(start) ? start : 0; started = true }
                 }
                 .tint(StudyTheme.primary)
                 .environment(\.defaultMinListRowHeight, 44)

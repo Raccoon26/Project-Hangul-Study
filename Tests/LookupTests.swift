@@ -218,3 +218,43 @@ final class LookupTests: XCTestCase {
     }
 
 }
+
+extension LookupTests {
+    func testDictionaryCategoriesAndExamplesInBothLanguages() async throws {
+        let repo = try content()
+        let words = try await repo.dictionaryPage("学校",filter:.words,offset:0)
+        XCTAssertTrue(words.contains { $0.title == "학교" })
+        XCTAssertTrue(words.allSatisfy { $0.reference.kind == .vocabulary })
+        let grammar = try await repo.dictionaryPage("したい",filter:.grammar,offset:0)
+        XCTAssertFalse(grammar.isEmpty)
+        XCTAssertTrue(grammar.allSatisfy { $0.reference.kind == .grammar })
+        let korean = try await repo.examples(matching:"택배를 받았어요.",ids:[],offset:0)
+        let japanese = try await repo.examples(matching:"宅配便を受け取りました。",ids:[],offset:0)
+        let sample = try XCTUnwrap(korean.first)
+        XCTAssertTrue(japanese.contains { $0.id == sample.id })
+        let page = try await repo.examples(matching:"다",ids:[],offset:0)
+        let next = try await repo.examples(matching:"다",ids:[],offset:30)
+        XCTAssertEqual(page.count,30)
+        XCTAssertFalse(next.isEmpty)
+        XCTAssertTrue(Set(page.map(\.id)).isDisjoint(with:next.map(\.id)))
+        let saved = try await repo.examples(matching:"",ids:[sample.id.rawValue,page[0].id.rawValue],offset:0)
+        XCTAssertEqual(saved.map(\.id),[sample.id,page[0].id])
+        let wildcard = try await repo.examples(matching:"%' OR 1=1 --",ids:[],offset:0)
+        XCTAssertTrue(wildcard.isEmpty)
+    }
+
+    func testExplicitSearchHistoryDoesNotDiscardSavedExamples() throws {
+        var value = SearchLibrary()
+        value.toggle("one")
+        for n in 1...12 { value.remember("検索\(n)") }
+        value.remember("  検索8 ")
+        XCTAssertEqual(value.searches.count,10)
+        XCTAssertEqual(value.searches.first,"検索8")
+        XCTAssertEqual(Set(value.searches).count,10)
+        value.searches = []
+        let reopened = SearchLibrary.read(try JSONEncoder().encode(value))
+        XCTAssertEqual(reopened.examples,["one"])
+        XCTAssertEqual(reopened.searches,[])
+        value.toggle("one"); XCTAssertTrue(value.examples.isEmpty)
+    }
+}

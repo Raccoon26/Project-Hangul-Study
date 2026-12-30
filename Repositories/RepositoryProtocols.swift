@@ -1,6 +1,8 @@
 import Foundation
 
 protocol ContentRepository: Sendable {
+    func dictionaryPage(_ query: String, filter: DictionaryFilter, offset: Int) async throws -> [LookupEntry]
+    func examples(matching: String, ids: [String], offset: Int) async throws -> [Example]
     func lookup(_ term: String, offset: Int) async throws -> [LookupEntry]
     func lookupEntry(_ reference: LookupReference) async throws -> LookupEntry?
     func vocabularyDetail(id: ContentID) async throws -> VocabularyDetail
