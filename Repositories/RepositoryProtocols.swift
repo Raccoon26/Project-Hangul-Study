@@ -53,6 +53,7 @@ protocol ProgressRepository: Sendable {
     func curriculumProfile() async throws -> CurriculumProfile?
     func saveCurriculumProfile(_ value: CurriculumProfile) async throws
     func curriculumResume() async throws -> CurriculumRoute?
+    func unfinishedRoutes() async throws -> [CurriculumRoute]
     func curriculumCounts(ids: [ContentID], kind: String) async throws -> (Int,Int)
     func diagnosticSession() async throws -> DiagnosticSession?
     func beginDiagnostic(items: [DiagnosticItem], version: Int, restart: Bool) async throws -> DiagnosticSession

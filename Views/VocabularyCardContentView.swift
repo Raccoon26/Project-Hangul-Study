@@ -6,9 +6,12 @@ struct VocabularyCardContentView: View {
     let card: VocabularyCard
     let revealed: Bool
     var previewExample = false
+    @Environment(\.dynamicTypeSize) private var textSize
+    private var showDefinitionFirst: Bool { previewExample && textSize.isAccessibilitySize }
     @EnvironmentObject private var audio: KoreanAudioService
     @ScaledMetric(relativeTo: .largeTitle) private var wordSize: CGFloat = 46
     @AccessibilityFocusState private var wordFocused: Bool
+    @AccessibilityFocusState private var meaningFocused: Bool
     var body: some View {
         VStack(alignment: .leading, spacing: 24) {
             VStack(spacing: 12) {
@@ -16,15 +19,14 @@ struct VocabularyCardContentView: View {
                     .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
                     .accessibilityFocused($wordFocused).accessibilityAddTraits(.isHeader)
                 Text(card.partOfSpeech).font(.subheadline).foregroundStyle(.secondary)
+                if revealed && showDefinitionFirst, let first = card.meanings.first {
+                    definition(first)
+                }
                 audioControls(card.audio, label: "単語を聞く")
             }.frame(maxWidth: .infinity).padding(.vertical, 12)
             if revealed {
                 if let first = card.meanings.first {
-                    HStack(alignment: .firstTextBaseline, spacing: 16) {
-                        Text("意味").font(.caption.bold()).foregroundStyle(StudyTheme.accent)
-                        Text(first.text).font(.title3.weight(.semibold))
-                    }.frame(maxWidth: .infinity, alignment: .leading).padding(16)
-                        .background(StudyTheme.accent.opacity(0.09), in: RoundedRectangle(cornerRadius: 10))
+                    if !showDefinitionFirst { definition(first) }
                     meaning(first, showText: false)
                 }
                 if card.meanings.count > 1 {
@@ -46,8 +48,23 @@ struct VocabularyCardContentView: View {
                 Text("意味を思い出してから、確認しましょう。")
                     .foregroundStyle(.secondary).frame(maxWidth: .infinity).multilineTextAlignment(.center)
             }
-        }.onAppear { wordFocused = true }
+        }.onAppear {
+            if revealed { meaningFocused = true } else { wordFocused = true }
+        }.onChange(of:revealed) { visible in
+            if visible { meaningFocused = true }
+        }
     }
+    private func definition(_ first: VocabularyMeaning) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 16) {
+            Text("意味").font(.caption.bold()).foregroundStyle(StudyTheme.accent)
+            Text(first.text).font(.title3.weight(.semibold))
+                .fixedSize(horizontal:false,vertical:true)
+                .accessibilityFocused($meaningFocused)
+                .accessibilityIdentifier("card.firstMeaning")
+        }.frame(maxWidth: .infinity, alignment: .leading).padding(16)
+            .background(StudyTheme.accent.opacity(0.09), in: RoundedRectangle(cornerRadius: 10))
+    }
+
     @ViewBuilder private func meaning(_ meaning: VocabularyMeaning, showText: Bool = true) -> some View {
         if showText { Text(meaning.text).font(.title2.weight(.medium)) }
         if let usage = meaning.usage { Text(usage).font(.subheadline).foregroundStyle(.secondary) }

@@ -94,6 +94,10 @@ final class StudyJourneyTests: XCTestCase {
         let end = app.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:above ? 0.7 : 0.4))
         start.press(forDuration:0.05,thenDragTo:end)
     }
+    private func waitForDismissal(_ element: XCUIElement) {
+        let absent = XCTNSPredicateExpectation(predicate:NSPredicate(format:"exists == false"),object:element)
+        XCTAssertEqual(XCTWaiter.wait(for:[absent],timeout:15),.completed)
+    }
     private func openSettings() {
         let home = app.tabBars.buttons["ホーム"]
         XCTAssertTrue(home.waitForExistence(timeout: 30))
@@ -238,6 +242,7 @@ final class StudyJourneyTests: XCTestCase {
         let search = searchInput
         XCTAssertTrue(search.waitForExistence(timeout:10)); search.tap(); search.typeText("시작되다\n")
         tap("시작되다",contains:true)
+        captureLesson("VocabularyDetail")
         tap("主な活用")
         XCTAssertTrue(app.staticTexts["시작돼요"].waitForExistence(timeout:10))
         XCTAssertTrue(app.staticTexts["시작됐어요"].exists)
@@ -300,8 +305,13 @@ final class StudyJourneyTests: XCTestCase {
             }
         }
         XCTAssertTrue(app.staticTexts["まだ覚えていない  1語"].waitForExistence(timeout:10))
-        tap("2周目へ"); revealAndGrade("覚えている")
+        captureLesson("VocabularyRound")
+        tap("2周目へ")
+        XCTAssertTrue(app.staticTexts["1 / 1"].waitForExistence(timeout:12))
+        captureLesson("VocabularyRetry")
+        revealAndGrade("覚えている")
         XCTAssertTrue(app.staticTexts["学習完了！"].waitForExistence(timeout:10))
+        captureLesson("VocabularyFinished")
         app.terminate(); app.launch()
         XCTAssertTrue(app.tabBars.buttons["記録"].waitForExistence(timeout:30)); app.tabBars.buttons["記録"].tap()
         XCTAssertFalse(app.staticTexts["データを開けませんでした"].exists)
@@ -425,6 +435,7 @@ final class StudyJourneyTests: XCTestCase {
             XCTAssertFalse(app.staticTexts["韓国語の原文："+korean].exists,"Transcript must be absent before grading")
             if q["task"] == "dictation" && !resumedDraft {
                 let prefix = String(korean.prefix(3)); replaceInput(prefix)
+                captureLesson("DictationDraft")
                 app.terminate(); app.launch()
                 XCTAssertTrue(app.tabBars.buttons["ホーム"].waitForExistence(timeout:30)); tap("リスニングの続き", contains:true)
                 XCTAssertTrue(input.waitForExistence(timeout:10)); XCTAssertEqual(input.value as? String,prefix)
@@ -444,6 +455,7 @@ final class StudyJourneyTests: XCTestCase {
                 XCTAssertFalse(app.buttons[correct].exists,"Choices must be absent before successful playback")
                 tap(index == 1 ? "ゆっくり" : "聞く")
                 XCTAssertTrue(app.buttons[correct].waitForExistence(timeout:30))
+                if index == 0 { captureLesson("Played") }
                 let ready = XCTNSPredicateExpectation(predicate:NSPredicate(format:"enabled == true"),object:app.buttons[correct])
                 XCTAssertEqual(XCTWaiter.wait(for:[ready],timeout:40),.completed); tap(correct)
             }
@@ -454,6 +466,7 @@ final class StudyJourneyTests: XCTestCase {
         XCTAssertTrue(resumedDraft)
         XCTAssertTrue(app.staticTexts["練習完了"].waitForExistence(timeout:10))
         XCTAssertTrue(app.staticTexts["12 / 12 正解"].exists)
+        captureLesson("ListeningDone")
     }
     func test08Content29ListeningCourseFiveQuestionsContextAndResume() throws {
         let course = "初中級：日常・予定変更・移動・サービス・依頼"
@@ -781,6 +794,7 @@ final class StudyJourneyTests: XCTestCase {
             let choose = app.buttons["自主練習の選択"].firstMatch
             XCTAssertTrue(choose.waitForExistence(timeout: 15))
             choose.tap()
+            captureLesson("SavedSelection")
             let start = app.buttons.matching(NSPredicate(format:"label CONTAINS %@","選んだ単語を練習 · 1 / 20")).firstMatch
             XCTAssertTrue(start.waitForExistence(timeout: 8))
             XCTAssertTrue(start.isEnabled)
@@ -974,5 +988,101 @@ extension StudyJourneyTests {
         captureLesson("Store")
         XCTAssertTrue(app.buttons["購入を復元"].isEnabled)
         try app.performAccessibilityAudit()
+    }
+}
+
+extension StudyJourneyTests {
+    /// Follow a real placement across the course, practice and dictionary tabs. Never delete the
+    /// saved course or make continuation depend on a perfect score.
+    func test22PlacementThroughMaintenanceAndExampleGrammar() throws {
+        openSettings()
+        tap("開始位置・レベル診断")
+        tap("韓国語は初めて")
+        captureLesson("Placement")
+        tap("レベル診断 · 最大8問")
+        let unknown = app.buttons["分からない"]
+        let skip = app.buttons["聞き取りを今回は飛ばす"]
+        let result = app.staticTexts["おすすめの開始位置"]
+        if result.waitForExistence(timeout:1) {
+            tap("もう一度診断する")
+            waitForDismissal(result)
+        }
+        for index in 1...8 {
+            let counter = app.staticTexts["\(index) / 8"]
+            if result.exists { break }
+            XCTAssertTrue(counter.waitForExistence(timeout:12))
+            if index == 1 { captureLesson("Diagnostic") }
+            if unknown.exists { tap("分からない") }
+            else { XCTAssertTrue(skip.exists); tap("聞き取りを今回は飛ばす") }
+            waitForDismissal(counter)
+        }
+        XCTAssertTrue(result.waitForExistence(timeout:15))
+        captureLesson("PlacementResult")
+        tap("この位置を保存")
+        XCTAssertTrue(app.buttons["保存しました"].waitForExistence(timeout:12))
+        app.terminate(); app.launch()
+        XCTAssertTrue(app.tabBars.buttons["ホーム"].waitForExistence(timeout:30))
+        app.tabBars.buttons["学習"].tap()
+        tap("上級",contains:true)
+        let empty = app.staticTexts.matching(NSPredicate(format:"label CONTAINS %@","この段階の教材はまだ")).firstMatch
+        XCTAssertTrue(empty.waitForExistence(timeout:20))
+        XCTAssertTrue(reveal(empty)); captureLesson("Unpublished")
+        app.tabBars.buttons["復習"].tap()
+        tap("維持学習")
+        XCTAssertTrue(app.navigationBars["維持学習"].waitForExistence(timeout:12))
+        captureLesson("Maintenance")
+        app.tabBars.buttons["検索"].tap()
+        XCTAssertTrue(searchInput.waitForExistence(timeout:12))
+        if app.buttons["検索語を消す"].exists { tap("検索語を消す") }
+        tap("文法")
+        searchInput.tap(); searchInput.typeText("したい\n")
+        tap("-고 싶다",contains:true)
+        XCTAssertTrue(app.navigationBars["文法"].waitForExistence(timeout:12))
+        let save = app.buttons["保存する"]
+        XCTAssertTrue(save.waitForExistence(timeout:10) || app.buttons["保存を解除"].exists)
+        if save.exists { tap("保存する") }
+        XCTAssertTrue(app.buttons["保存を解除"].waitForExistence(timeout:8))
+        captureLesson("GrammarLookup")
+        app.navigationBars.buttons.firstMatch.tap()
+        app.tabBars.buttons["記録"].tap()
+        XCTAssertTrue(app.staticTexts["学習アクション"].waitForExistence(timeout:40))
+        captureLesson("PlacementToRecords")
+    }
+}
+
+extension StudyJourneyTests {
+    func test23CourseInformationAndSavedLessonPicker() throws {
+        level("入門")
+        let words = app.buttons["course.words"]
+        XCTAssertTrue(words.waitForExistence(timeout:15))
+        words.tap()
+        XCTAssertTrue(app.navigationBars["入門単語"].waitForExistence(timeout:30))
+        captureLesson("ChapterList")
+        tap("学習情報")
+        XCTAssertTrue(app.buttons["章一覧に戻る"].waitForExistence(timeout:10))
+        captureLesson("CourseInfo")
+        tap("章一覧に戻る")
+        XCTAssertTrue(app.buttons["次のセットを始める"].waitForExistence(timeout:15))
+        level("ハングル")
+        tap("第2章、基本母音①")
+        if app.buttons["もう一度"].waitForExistence(timeout:1) { tap("もう一度") }
+        XCTAssertTrue(app.staticTexts["母音"].waitForExistence(timeout:12))
+        tap("次へ")
+        let lessonPosition = app.staticTexts.matching(NSPredicate(format:"label MATCHES %@","^[0-9]+ / [0-9]+$")).firstMatch
+        XCTAssertTrue(lessonPosition.waitForExistence(timeout:10))
+        let saved = lessonPosition.label
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.tabBars.buttons["ホーム"].waitForExistence(timeout:30))
+        tap("途中の学習一覧")
+        XCTAssertTrue(app.navigationBars["続きから"].waitForExistence(timeout:15))
+        let first = app.buttons["文字・発音の続き"].firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout:12))
+        captureLesson("ResumePicker")
+        first.tap()
+        XCTAssertTrue(app.staticTexts["母音"].waitForExistence(timeout:15))
+        XCTAssertTrue(app.staticTexts[saved].waitForExistence(timeout:10))
+        XCTAssertTrue(app.buttons["次へ"].isHittable)
+        captureLesson("RestoredPosition")
     }
 }

@@ -210,3 +210,46 @@ final class PronunciationTests: XCTestCase {
         XCTAssertEqual(summary.studyCount, 4)
     }
 }
+
+#if targetEnvironment(simulator)
+extension PronunciationTests {
+    func testNoVoiceCannotUnlockAnswerAndDueListeningRestartsHidden() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let schemaURL = try XCTUnwrap(Bundle.main.url(forResource: "user-schema-v1", withExtension: "sql"))
+        let schema = try String(contentsOf: schemaURL, encoding: .utf8)
+        let url = try XCTUnwrap(Bundle.main.url(forResource: "content", withExtension: "sqlite"))
+        let content = try SQLiteContentRepository(url: url, allowFixture: false)
+        let metadata = try await content.metadata()
+        let progress = try SQLiteProgressRepository(url: folder.appendingPathComponent("user.sqlite"), schema: schema, datasetID: metadata.datasetID)
+        let services = AppContainer(content: content, progress: progress, metadata: metadata)
+
+        let questions = try await content.listeningQuestions(level:.intro,ids:nil)
+        let item = try XCTUnwrap(questions.first)
+        let scope = "practice:intro:0"
+        let initial = try await progress.beginListening(scope:scope,questions:[item],version:metadata.contentVersion,review:false)
+        let backend = FakeAudioBackend()
+        backend.hasKoreanVoice = false
+        let silent = KoreanAudioService(backend:backend,recordings:NoRecordings())
+        XCTAssertNotEqual(silent.availability(for:item.audio),.available)
+        try await captureNative("55",ListeningStudyView(services:services,level:.intro).environmentObject(silent))
+        let saved = try await progress.activeListening(scope:scope)
+        XCTAssertEqual(saved?.id,initial.id)
+        XCTAssertEqual(saved?.heard,false)
+        XCTAssertFalse(initial.mayAnswer)
+        let past = Date().addingTimeInterval(-7 * 86400)
+        let heard = try await progress.updateListening(initial,action:.played(.normal),now:past)
+        let answer = try XCTUnwrap(item.correctID ?? item.accepted.first)
+        _ = try await progress.updateListening(heard,action:.submit(answer),now:past)
+        let state = try await progress.reviewState(for:item.itemID,skill:"listening")
+        XCTAssertLessThanOrEqual(try XCTUnwrap(state).nextReviewAt,Date())
+        let due = try await progress.beginListening(scope:"review",questions:[item],version:metadata.contentVersion,review:true)
+        try await captureNative("40",ListeningStudyView(services:services,level:nil).environmentObject(KoreanAudioService()))
+        let restored = try await progress.activeListening(scope:"review")
+        XCTAssertEqual(restored?.id,due.id)
+        XCTAssertEqual(restored?.heard,false)
+        XCTAssertFalse(due.mayAnswer)
+    }
+}
+#endif

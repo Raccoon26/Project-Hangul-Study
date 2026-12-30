@@ -258,3 +258,112 @@ extension LookupTests {
         value.toggle("one"); XCTAssertTrue(value.examples.isEmpty)
     }
 }
+
+#if targetEnvironment(simulator)
+import SwiftUI
+import UIKit
+
+extension XCTestCase {
+    /// Host the real SwiftUI hierarchy without writing a QA route into the app.
+    @MainActor
+    func captureNative<Screen: View>(_ name: String, _ screen: Screen) async throws {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let scene = try XCTUnwrap(scenes.first { $0.activationState == .foregroundActive })
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene:scene)
+        window.rootViewController = UIHostingController(rootView:screen.tint(StudyTheme.primary))
+        window.makeKeyAndVisible()
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+            previous?.makeKey()
+        }
+        try await Task.sleep(for:.milliseconds(850))
+        let image = UIGraphicsImageRenderer(bounds:window.bounds).image { _ in
+            XCTAssertTrue(window.drawHierarchy(in:window.bounds,afterScreenUpdates:true))
+        }
+        let shot = XCTAttachment(image:image)
+        shot.name = "Native05-" + name
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+}
+
+extension LookupTests {
+    @MainActor
+    func testReviewPresentationPersistsRevealAndSchedulesExactlyOnce() async throws {
+        let folder = try directory()
+        defer { try? FileManager.default.removeItem(at:folder) }
+        let url = folder.appendingPathComponent("user.sqlite")
+        let c = try content(), p = try progress(url)
+        let services = AppContainer(content:c,progress:p,metadata:try await c.metadata())
+        let rows = try await c.lookup("학교",offset:0)
+        let id = try XCTUnwrap(rows.first { $0.reference.kind == .vocabulary }).reference.contentID
+        let card = try await c.vocabularyCard(id:id)
+        let version = services.metadata.contentVersion
+        try await p.configureReviewContentVersion(version)
+        let set = try await p.createVocabularySet(level:.intro,ids:[id])
+        var round = try await p.beginVocabularySet(set.id,contentVersion:version,restart:false)
+        for action: VocabularyAction in [.expose(revision:card.revision,contentVersion:version), .reveal, .decide(.known)] {
+            round = try await p.updateVocabularySession(round.id,expectedRevision:round.revision,action:action)
+        }
+        let state = try await p.reviewState(for:id,skill:"vocabulary")
+        let due = try XCTUnwrap(state).nextReviewAt
+        let session = try await p.beginReview(now:due,limit:20)
+        let routes = try await p.unfinishedRoutes()
+        XCTAssertEqual(routes.first?.kind,"review")
+        try await captureNative("08",NavigationStack { UnfinishedStudiesView(services:services,routes:routes) })
+        let model = ReviewViewModel(services:services)
+        await model.open()
+        XCTAssertEqual(model.session?.id,session.id)
+        XCTAssertEqual(model.session?.revealed,false)
+        XCTAssertNotNil(model.card)
+        try await captureNative("36",ReviewSessionView(services:services).environmentObject(KoreanAudioService()))
+        await model.reveal(expectedID:id)
+        let cold = try progress(url)
+        let resumed = try await cold.reviewSession(session.id)
+        XCTAssertTrue(resumed.revealed)
+        try await captureNative("37",ReviewSessionView(services:services).environmentObject(KoreanAudioService()))
+        await model.rate(.remembered,expectedID:id)
+        await model.rate(.remembered,expectedID:id)
+        let finished = try await cold.reviewSession(session.id)
+        XCTAssertTrue(finished.completed)
+        let after = try await cold.reviewState(for:id,skill:"vocabulary")
+        XCTAssertEqual(after?.reviewCount,1)
+        try await captureNative("38",ReviewSummaryPanel(services:services,session:finished,remaining:0))
+    }
+
+    @MainActor
+    func testSelectedGrammarQuizDoesNotCountAsScheduledReview() async throws {
+        let folder = try directory()
+        defer { try? FileManager.default.removeItem(at:folder) }
+        let c = try content(), p = try progress(folder.appendingPathComponent("user.sqlite"))
+        let services = AppContainer(content:c,progress:p,metadata:try await c.metadata())
+        let rows = try await c.lookup("したい",offset:0)
+        let id = try XCTUnwrap(rows.first { $0.reference.kind == .grammar }).reference.contentID
+        let session = try await p.beginLookupPractice(ids:[id],kind:.grammar,now:Date())
+        try await captureNative("39",GrammarReviewView(services:services,practiceID:session.id).environmentObject(KoreanAudioService()))
+        let restored = try await p.reviewSession(session.id)
+        XCTAssertTrue(restored.exposed)
+        XCTAssertFalse(restored.completed)
+        let state = try await p.reviewState(for:id,skill:"grammar")
+        XCTAssertNil(state)
+    }
+
+    @MainActor
+    func testMissingResourcesCanBeRetriedWithOriginalContent() async throws {
+        do {
+            _ = try await AppContainer.open(bundle:Bundle(for:LookupTests.self))
+            XCTFail("The isolated test bundle must lack the app database")
+        } catch {
+            var requested = false
+            let failure = StudyLoadFailure(message:LearningErrorMessage.message(for:error)) { requested = true }
+            try await captureNative("58",failure)
+            failure.retry()
+            XCTAssertTrue(requested)
+            let restored = try await content().metadata()
+            XCTAssertGreaterThan(restored.contentVersion,0)
+        }
+    }
+}
+#endif

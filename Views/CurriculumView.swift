@@ -112,22 +112,22 @@ struct CurriculumLevelView: View {
                     }
                     if count("vocabulary") > 0 {
                         NavigationLink { ProductionCatalogView(services:services,level:level) } label: {
-                            Text("活用・入力練習").learningRow().frame(minHeight: 44)
+                            StudyNavigationLabel(title:"活用・入力練習")
                         }
                     }
                     if count("listening") > 0 {
                         NavigationLink { ListeningBatchView(services:services,level:level) } label: {
-                            Text("リスニング・書き取り").learningRow().frame(minHeight: 44)
+                            StudyNavigationLabel(title:"リスニング・書き取り")
                         }
                     }
                     NavigationLink { CurriculumReviewView(services:services) } label: {
-                        Text("今日の復習 · 全段階").learningRow().frame(minHeight: 44)
+                        StudyNavigationLabel(title:"今日の復習 · 全段階")
                     }
                 }
                 if let next = nextLesson {
                     StudySection("次のレッスン") {
                         Button { launch = next } label: {
-                            Text(next.course.lessons[next.index].title).learningRow().frame(minHeight: 44)
+                            StudyNavigationLabel(title:next.course.lessons[next.index].title)
                         }
                     }
                 }
@@ -154,8 +154,12 @@ struct CurriculumLevelView: View {
                     }
                 }
                 if !loading && counts.allSatisfy({ $0.total == 0 }) {
-                    Text("この段階の教材はまだ収録されていません。開始位置は保存でき、収録済みのコースと復習をいつでも利用できます。").foregroundStyle(Color.primary).fixedSize(horizontal:false,vertical:true)
-                    NavigationLink("収録済みの初級コース") { CurriculumLevelView(services:services,level:.beginner) }.learningRow()
+                    StudyRecovery(icon:"books.vertical",title:"教材の準備中",
+                                  message:"この段階の教材はまだ収録されていません。開始位置は保存でき、収録済みのコースと復習をいつでも利用できます。") {
+                        NavigationLink("収録済みの初級コース") {
+                            CurriculumLevelView(services:services,level:.beginner)
+                        }.buttonStyle(StudyActionStyle(primary:false))
+                    }
                 }
                 StudySection("学習の記録") {
                     ForEach(counts.filter { $0.total > 0 }) { value in

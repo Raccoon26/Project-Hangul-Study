@@ -34,13 +34,7 @@ struct RootView: View {
                     Button("閉じる", role: .cancel) { model.errorMessage = nil }
                 } message: { Text(model.errorMessage ?? "") }
             } else if let error = model.errorMessage {
-                VStack(spacing: 24) {
-                    Image(systemName: "exclamationmark.circle").font(.largeTitle)
-                    Text("データを開けませんでした").font(.headline)
-                    Text(error).font(.body)
-                    Button("もう一度試す") { Task { await model.open() } }
-                        .buttonStyle(.borderedProminent).controlSize(.large)
-                }.padding(24)
+                StudyLoadFailure(message:error) { Task { await model.open() } }
             } else {
                 ProgressView("読み込み中")
             }
@@ -303,5 +297,54 @@ struct LearningTurnHeader: View {
             ProgressView(value: Double(min(completed, total)), total: Double(max(total, 1)))
                 .tint(StudyTheme.primary).accessibilityLabel("問題の進み具合").accessibilityValue(progress)
         }
+    }
+}
+
+/// Recovery always keeps the item title, explanation and real action in one
+/// reading order. No fixed-height alert or destructive reset at large text sizes.
+struct StudyRecovery<Actions: View>: View {
+    let icon: String
+    let title: String
+    let message: String
+    @ViewBuilder let actions: () -> Actions
+    var body: some View {
+        VStack(alignment:.leading,spacing:16) {
+            Image(systemName:icon).font(.title).foregroundStyle(StudyTheme.primary)
+                .accessibilityHidden(true)
+            StudyLabel(text:title,style:.title2).accessibilityAddTraits(.isHeader)
+            StudyLabel(text:message)
+            actions()
+        }.frame(maxWidth:.infinity,alignment:.leading)
+    }
+}
+
+struct StudyLoadFailure: View {
+    let message: String
+    let retry: () -> Void
+    var body: some View {
+        StudyColumn {
+            StudyRecovery(icon:"exclamationmark.circle",title:"データを開けませんでした",message:message) {
+                Button("もう一度試す",action:retry)
+                    .buttonStyle(StudyActionStyle())
+                    .accessibilityHint("データを消さずに読み込み直します。")
+            }
+        }.accessibilityIdentifier("storage-error")
+    }
+}
+
+struct UnavailableSoundNote: View {
+    let message: String
+    let requiresListening: Bool
+    var body: some View {
+        VStack(alignment:.leading,spacing:8) {
+            Label("音声を利用できません",systemImage:"speaker.slash").font(.headline)
+            StudyLabel(text:message)
+            StudyLabel(text:requiresListening
+                ? "途中の記録は保存されています。音声が使えるようになってから、この問題を再開してください。"
+                : "音声がなくても説明を読んで学習を続けられます。",style:.footnote)
+        }
+        .frame(maxWidth:.infinity,alignment:.leading)
+        .accessibilityElement(children:.combine)
+        .accessibilityIdentifier("audio-unavailable")
     }
 }

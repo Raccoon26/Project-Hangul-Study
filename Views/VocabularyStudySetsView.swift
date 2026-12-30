@@ -7,6 +7,7 @@ struct VocabularyStudySetsView: View {
     @EnvironmentObject private var app: AppModel
     @AppStorage(StudyDisplay.newSet) private var requested = VocabularySetCatalog.chapterSize
     private var capacity: Int { VocabularySetCatalog.size(requested) }
+    @State private var showInfo = false
     @State private var sets: [VocabularyStudySet] = []
     @State private var total = 0
     @State private var resumeSet: VocabularyStudySet?
@@ -40,6 +41,36 @@ struct VocabularyStudySetsView: View {
     }
 
     var body: some View {
+        VStack(spacing:0) {
+            Picker("表示内容",selection:$showInfo) {
+                Text("章一覧").tag(false)
+                Text("学習情報").tag(true)
+            }
+            .pickerStyle(.segmented)
+            .padding(.horizontal,16).padding(.vertical,8)
+            if showInfo {
+                StudyColumn {
+                    StudySection {
+                        Text(level.japaneseName + "単語").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                        StudyLabel(text:"このコースには合計\(total)語が収録されています。")
+                        StudyLabel(text:"1章は最大\(capacity)語です。新しいセットでは最大\(min(capacity,VocabularySetCatalog.partSize))語ずつ学びます。")
+                        StudyLabel(text:"意味を確認してから、覚えているかを選びます。まだ覚えていない単語だけが次の周に残ります。")
+                        StudyLabel(text:"設定で1章の単語数を変更しても、作成済みのセットや途中の記録は残ります。")
+                        Button("章一覧に戻る") { showInfo = false }.buttonStyle(StudyActionStyle())
+                    }
+                }
+            } else {
+                chaptersList
+            }
+        }
+        .navigationTitle(level.japaneseName + "単語")
+        .task { await load() }
+        .fullScreenCover(item: $selection, onDismiss: {
+            Task { await load(); await app.refreshSummary() }
+        }) { set in VocabularyStudySessionView(services: services, set: set) }
+    }
+
+    private var chaptersList: some View {
         List {
             Section {
                 Text("\(total)語").font(.title2).monospacedDigit()
@@ -47,9 +78,7 @@ struct VocabularyStudySetsView: View {
                     Text("第1章").font(.headline)
                     StudyProgress(completed: 0, total: min(total, capacity))
                 }
-                Text("1章は最大\(capacity)語。新しいセットは最大\(min(capacity,VocabularySetCatalog.partSize))語です。まだ覚えていない単語だけを次の周で繰り返します。")
-                    .foregroundStyle(.secondary)
-                Text("完了したセットはいつでも学び直せます。").font(.footnote).foregroundStyle(.secondary)
+                StudyLabel(text:"まだ覚えていない単語だけを次の周で繰り返します。",style:.subheadline)
             }
             if let resume = resumeSet {
                 Section {
@@ -96,11 +125,7 @@ struct VocabularyStudySetsView: View {
                     Button("読み直す") { Task { await load() } }.disabled(busy)
                 }
             }
-        }.navigationTitle(level.japaneseName + "単語")
-            .task { await load() }
-            .fullScreenCover(item: $selection, onDismiss: {
-                Task { await load(); await app.refreshSummary() }
-            }) { set in VocabularyStudySessionView(services: services, set: set) }
+        }
     }
     private func load(more: Bool = false) async {
         guard !busy else { return }

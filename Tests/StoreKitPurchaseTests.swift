@@ -122,6 +122,10 @@ final class StoreKitPurchaseTests: XCTestCase {
         print("StoreKitTest: verified entitlement after restart, beginning restore")
         await cold.restore()
         XCTAssertEqual(cold.state,.verified)
+        #if targetEnvironment(simulator)
+        try await captureNative("53",RemoveAdsView().environmentObject(cold).environmentObject(AdService(purchases:cold)))
+        XCTAssertEqual(cold.state,.verified)
+        #endif
         // A real locally verified transaction remains authoritative even when
         // persisting the offline cache fails. Restore must retain the warning.
         let unwritable = PurchaseService(cache:FailedCache())

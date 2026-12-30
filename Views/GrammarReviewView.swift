@@ -43,10 +43,14 @@ struct GrammarReviewView: View {
                         }
                         if model.busy { ProgressView() }
                         if let error = model.error {
-                            Text(error); Button("記録を読み直す") { Task { await model.open() } }
-                            if let id = model.unavailableID {
-                                Button("この教材を保留して続ける") { audio.stop(); Task { await model.deferUnavailable(expectedID:id) } }
-                                Text("学習済みにはせず、記録と復習予定を残します。").font(.footnote)
+                            StudyRecovery(icon:"book.closed",title:model.unavailableID == nil ? "記録を読み込めません" : "教材を利用できません",message:error) {
+                                Button("記録を読み直す") { Task { await model.open() } }
+                                    .buttonStyle(StudyActionStyle(primary:false)).disabled(model.busy)
+                                if let id = model.unavailableID {
+                                    StudyLabel(text:"学習済みにはせず、記録と復習予定を残します。教材が更新されたら、もう一度確認できます。",style:.footnote)
+                                    Button("この教材を保留して続ける") { audio.stop(); Task { await model.deferUnavailable(expectedID:id) } }
+                                        .buttonStyle(StudyActionStyle()).disabled(model.busy)
+                                }
                             }
                         }
                     }.frame(maxWidth:600,alignment:.leading).padding(24).frame(maxWidth:.infinity).id("top")

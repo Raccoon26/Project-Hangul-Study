@@ -7,7 +7,7 @@ struct LearnView: View {
     @State private var shortReview = false
     @Environment(\.scenePhase) private var scenePhase
     @State private var profile: CurriculumProfile?
-    @State private var resume: CurriculumRoute?
+    @State private var unfinished: [CurriculumRoute] = []
     @State private var launch: CurriculumRoute?
     @State private var error: String?
     @State private var loaded = false
@@ -30,7 +30,7 @@ struct LearnView: View {
 
                 if let services = model.container {
                     VStack(spacing: 0) {
-                        if let resume = resume {
+                        if let resume = unfinished.first {
                             Button { launch = resume } label: {
                                 HomeRow(icon: "play.fill", title: "学習を続ける", detail: resume.title)
                             }
@@ -101,6 +101,12 @@ struct LearnView: View {
             }
     }
     @ViewBuilder private func shortcuts(_ services: AppContainer) -> some View {
+        if !unfinished.isEmpty {
+            NavigationLink("途中の学習一覧") {
+                UnfinishedStudiesView(services:services,routes:unfinished)
+            }
+            .font(.subheadline).frame(minHeight:44).fixedSize(horizontal:false,vertical:true)
+        }
         NavigationLink("学習コース") { CurriculumView(services: services) }
             .font(.subheadline).frame(minHeight: 44).fixedSize(horizontal: false, vertical: true)
         NavigationLink("開始位置・レベル診断") { PlacementView(services: services) }
@@ -114,7 +120,7 @@ struct LearnView: View {
         guard let services = model.container else { return }
         do {
             profile = try await services.progress.curriculumProfile()
-            resume = try await services.progress.curriculumResume()
+            unfinished = try await services.progress.unfinishedRoutes()
             streak = try await services.progress.statistics(now: Date(), timeZone: .current).consecutiveDays
             loaded = true; error = nil
         } catch { self.error = LearningErrorMessage.message(for: error) }
@@ -154,7 +160,10 @@ private struct HomeRow: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                if let value { Text(value).font(.body.bold()).monospacedDigit() }
+                if let value {
+                    StudyLabel(text:value,style:.headline,color:StudyTheme.ink)
+                        .fixedSize(horizontal:!textSize.isAccessibilitySize,vertical:true)
+                }
             }
             .fixedSize(horizontal: false, vertical: true)
             Image(systemName: "chevron.right").font(.footnote.bold()).accessibilityHidden(true)

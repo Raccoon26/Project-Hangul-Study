@@ -39,6 +39,10 @@ struct VocabularyStudySessionView: View {
                         }
                     }.frame(maxWidth: 600, alignment: .leading).padding(24)
                         .frame(maxWidth: .infinity).id("word-top")
+                }.onChange(of: model.session?.revealed) { visible in
+                    // The stable scroll target is already mounted when the
+                    // definition replaces the preview, including after writing.
+                    if visible == true { proxy.scrollTo("word-top",anchor:.top) }
                 }.onChange(of: model.session?.currentID) { _ in
                     proxy.scrollTo("word-top", anchor: .top)
                 }.onChange(of: model.session?.id) { _ in proxy.scrollTo("word-top", anchor: .top) }

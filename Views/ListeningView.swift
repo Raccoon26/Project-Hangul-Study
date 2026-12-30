@@ -303,9 +303,8 @@ struct ListeningStudyView: View {
                 }
                 Text(q.audio.source == .systemTTS ? "システム音声" : "確認用の録音音声").font(.caption).foregroundStyle(.secondary)
             }.frame(maxWidth:600)
-        } else if let message = audio.availability(for:q.audio).message {
-            Text(message)
-            Text("音声が使える状態になってから再開してください。途中の記録は保存されています。").font(.footnote)
+        } else if let message = availability.message {
+            UnavailableSoundNote(message:message,requiresListening:true)
         }
         if let message = audio.message { Text(message).font(.footnote) }
         if audio.message != nil || availability != .available {

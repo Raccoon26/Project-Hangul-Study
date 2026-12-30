@@ -194,8 +194,7 @@ struct LessonSessionView: View {
                         .font(.subheadline).foregroundStyle(.secondary)
                 }
             } else if let message = availability.message {
-                Text(message).font(.subheadline).foregroundStyle(.secondary)
-                if listening { Text("記録は保存されています。この問題は音声を利用できるときに再開してください。").font(.footnote).foregroundStyle(.secondary) }
+                UnavailableSoundNote(message:message,requiresListening:listening)
             }
             if let message = audio.message { Text(message).font(.subheadline).foregroundStyle(.secondary) }
         }

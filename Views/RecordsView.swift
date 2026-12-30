@@ -96,7 +96,10 @@ struct RecordsView: View {
                     Button {
                         period = value.id
                     } label: {
-                        Text(value.title).font(.headline).frame(maxWidth:.infinity,minHeight:44)
+                        StudyLabel(text:value.title,style:.headline,color:StudyTheme.ink)
+                            .fixedSize(horizontal:true,vertical:true)
+                            .frame(maxWidth:.infinity,minHeight:44)
+                            .contentShape(Rectangle())
                             .overlay(alignment:.bottom) {
                                 if period == value.id { Rectangle().fill(StudyTheme.primary).frame(height:3) }
                             }
