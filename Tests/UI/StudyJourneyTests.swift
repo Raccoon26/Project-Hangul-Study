@@ -761,4 +761,124 @@ final class StudyJourneyTests: XCTestCase {
         captureLesson("Relearned")
     }
 
+    func test17ReviewPlanAndSelectedVocabularyPracticeResume() throws {
+        app.tabBars.buttons["復習"].tap()
+        XCTAssertTrue(app.staticTexts["今日の復習"].waitForExistence(timeout: 25))
+        captureLesson("ReviewPlan")
+        tap("お気に入り・選んで練習")
+        if app.buttons.matching(NSPredicate(format:"label CONTAINS %@","途中の自主練習を再開")).firstMatch.exists {
+            tap("途中の自主練習を再開", contains:true)
+        } else {
+            if !app.buttons["自主練習の選択"].firstMatch.waitForExistence(timeout: 4) {
+                app.tabBars.buttons["検索"].tap()
+                let search = searchInput
+                XCTAssertTrue(search.waitForExistence(timeout:10)); search.tap(); search.typeText("학교\n")
+                tap("학교",contains:true)
+                if app.buttons["保存する"].exists { tap("保存する") }
+                XCTAssertTrue(app.buttons["保存を解除"].waitForExistence(timeout:10))
+                app.tabBars.buttons["復習"].tap()
+            }
+            let choose = app.buttons["自主練習の選択"].firstMatch
+            XCTAssertTrue(choose.waitForExistence(timeout: 15))
+            choose.tap()
+            let start = app.buttons.matching(NSPredicate(format:"label CONTAINS %@","選んだ単語を練習 · 1 / 20")).firstMatch
+            XCTAssertTrue(start.waitForExistence(timeout: 8))
+            XCTAssertTrue(start.isEnabled)
+            captureLesson("Selected")
+            start.tap()
+        }
+        let revealMeaning = app.buttons["意味を見る"]
+        let difficult = app.buttons["難しい"]
+        XCTAssertTrue(revealMeaning.waitForExistence(timeout:15))
+        XCTAssertFalse(difficult.exists)
+        XCTAssertFalse(app.buttons["覚えた"].exists)
+        captureLesson("Hidden")
+        tap("意味を見る")
+        XCTAssertTrue(difficult.waitForExistence(timeout:10))
+        XCTAssertTrue(app.buttons["覚えた"].exists)
+        captureLesson("Revealed")
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.tabBars.buttons["復習"].waitForExistence(timeout:30))
+        app.tabBars.buttons["復習"].tap()
+        tap("単語の練習を再開",contains:true)
+        XCTAssertTrue(difficult.waitForExistence(timeout: 15))
+        XCTAssertFalse(revealMeaning.exists)
+        tap("難しい")
+        XCTAssertTrue(app.staticTexts["練習完了"].waitForExistence(timeout: 12))
+        let again = app.buttons.matching(NSPredicate(format:"label CONTAINS %@","難しかった項目だけ練習")).firstMatch
+        XCTAssertTrue(again.waitForExistence(timeout: 10))
+        captureLesson("PracticeDone")
+        tap("難しかった項目だけ練習",contains:true)
+        XCTAssertTrue(revealMeaning.waitForExistence(timeout:15))
+        XCTAssertFalse(app.buttons["覚えた"].exists)
+        tap("意味を見る"); tap("覚えた")
+        XCTAssertTrue(app.staticTexts["練習完了"].waitForExistence(timeout: 10))
+    }
+
+    func test18ListeningWrongOnlyWithReplayStopAndColdFeedback() throws {
+        let first = try XCTUnwrap(rows("""
+            SELECT q.id,e.korean,e.japanese FROM listening_items l
+            JOIN content_items i ON l.id=i.id JOIN examples e ON l.source_example_id=e.id
+            JOIN questions q ON q.listening_id=l.id
+            WHERE i.level='intro' ORDER BY l.learning_order,l.id LIMIT 1
+            """).first)
+        let qid = try XCTUnwrap(first["id"])
+        let choices = try rows("SELECT c.text, (c.choice_id=json_extract(q.answer_json,'$.correct_choice_ids[0]')) AS valid FROM question_choices c JOIN questions q ON c.question_id=q.id WHERE q.id='\(qid)' ORDER BY c.choice_id")
+        let right = try XCTUnwrap(choices.first { $0["valid"] == "1" }?["text"])
+        let wrong = try XCTUnwrap(choices.first { $0["valid"] == "0" }?["text"])
+        let transcript = app.staticTexts["韓国語の原文："+(try XCTUnwrap(first["korean"]))]
+        let translation = app.staticTexts[try XCTUnwrap(first["japanese"])]
+        func assertClosed() {
+            XCTAssertFalse(transcript.exists)
+            XCTAssertFalse(translation.exists)
+            for choice in choices { if let answer = choice["text"] { XCTAssertFalse(app.buttons[answer].exists) } }
+        }
+
+        level("入門"); tap("リスニング・書き取り"); tap("練習 1 ·",contains:true)
+        XCTAssertTrue(app.buttons["聞く"].waitForExistence(timeout:20))
+        assertClosed()
+        captureLesson("Listening")
+        tap("聞く")
+        XCTAssertTrue(app.buttons[right].waitForExistence(timeout:40))
+        XCTAssertFalse(transcript.exists)
+        captureLesson("Alternatives")
+        tap(wrong)
+        XCTAssertTrue(transcript.waitForExistence(timeout:15))
+        XCTAssertTrue(translation.exists)
+        XCTAssertTrue(app.staticTexts["正解："+right].exists)
+        captureLesson("ListeningError")
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.tabBars.buttons["復習"].waitForExistence(timeout:30))
+        app.tabBars.buttons["復習"].tap()
+        tap("聞き取りの間違い ·",contains:true)
+        tap("すべて選ぶ"); captureLesson("Matching")
+        tap("選んだ1問を練習")
+        XCTAssertTrue(app.buttons["聞く"].waitForExistence(timeout:15))
+        assertClosed()
+        tap("ゆっくり")
+        XCTAssertTrue(app.buttons[right].waitForExistence(timeout:40))
+        // Stop a short, real utterance while it is live. The generic tap()
+        // helper polls enabled at one-second intervals, longer than the clip.
+        let stop = app.buttons["停止"]
+        XCTAssertTrue(stop.exists)
+        tap("もう一度")
+        XCTAssertTrue(stop.isEnabled)
+        stop.tap()
+        XCTAssertTrue(app.buttons["もう一度"].isEnabled)
+        XCTAssertFalse(stop.isEnabled)
+        tap(right)
+        XCTAssertTrue(app.staticTexts["✓ 正解"].waitForExistence(timeout: 12))
+        tap("次へ")
+        XCTAssertTrue(app.staticTexts["練習完了"].waitForExistence(timeout:12))
+        XCTAssertTrue(app.staticTexts["1 / 1 正解"].exists)
+        captureLesson("DrillResult")
+        app.terminate(); app.launch()
+        XCTAssertTrue(app.tabBars.buttons["ホーム"].waitForExistence(timeout:30))
+        tap("リスニングの続き",contains:true)
+        XCTAssertTrue(transcript.waitForExistence(timeout:15))
+        XCTAssertTrue(app.staticTexts["正解："+right].exists)
+    }
+
 }

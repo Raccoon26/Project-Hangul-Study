@@ -13,6 +13,102 @@ final class LookupTests: XCTestCase {
         let p = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at:p,withIntermediateDirectories:true); return p
     }
+    func testMistakesUseTheLatestGradedAnswerAndIgnoreMereViews() async throws {
+        let folder = try directory()
+        defer { try? FileManager.default.removeItem(at:folder) }
+        let db = try progress(folder.appendingPathComponent("user.sqlite"))
+        let item = ContentID(rawValue:UUID().uuidString)
+        let day = Date(timeIntervalSince1970: 1700000000)
+        func log(_ skill:String,_ outcome:StudyOutcome,_ seconds:Int) async throws {
+            try await db.record(StudyEvent(id:UUID(),contentID:item,contentRevision:1,contentVersion:29,
+                occurredAt:day.addingTimeInterval(Double(seconds)),timeZoneID:"Asia/Tokyo",
+                skill:skill,outcome:outcome,durationMilliseconds:0,sessionID:UUID()))
+        }
+        try await log("grammar",.incorrect,0)
+        try await log("grammar",.viewed,1)
+        try await log("grammar_quiz_practice",.correct,2)
+        let prior = try await db.recentMistakes(for:.grammar)
+        XCTAssertEqual(prior,[item])
+        try await log("grammar_quiz_review",.correct,3)
+        let resolved = try await db.recentMistakes(for:.grammar)
+        XCTAssertTrue(resolved.isEmpty)
+        let other = try await db.recentMistakes(for:.listening)
+        XCTAssertTrue(other.isEmpty)
+    }
+
+    func testSelectionLimitAndNoImplicitPracticeSubstitution() async throws {
+        let ids = (0..<21).map { _ in ContentID(rawValue:UUID().uuidString) }
+        var selected = PracticeSelection(ids+[ids[0]])
+        XCTAssertEqual(selected.ids,Array(ids.prefix(20)))
+        selected.toggle(ids[20])
+        XCTAssertEqual(selected.ids.count,20)
+        selected.toggle(ids[3]); selected.toggle(ids[20])
+        XCTAssertEqual(selected.ids.last,ids[20])
+        XCTAssertFalse(selected.ids.contains(ids[3]))
+        let folder = try directory()
+        defer { try? FileManager.default.removeItem(at:folder) }
+        let repo = try progress(folder.appendingPathComponent("user.sqlite"))
+        let s = try await repo.beginLookupPractice(ids:selected.ids,kind:.vocabulary,now:Date())
+        do {
+            _ = try await repo.beginLookupPractice(ids:[ids[3]],kind:.vocabulary,now:Date())
+            XCTFail("A different selection cannot overwrite or masquerade as the current practice.")
+        } catch ReviewError.staleCard {}
+        let active = try await repo.activePractice(kind:.vocabulary)
+        XCTAssertEqual(active?.id,s.id)
+        XCTAssertEqual(active?.ids,selected.ids)
+    }
+
+    func testScheduledWordsRevealColdResumeResultsAndIndependentRetry() async throws {
+        let folder = try directory()
+        defer { try? FileManager.default.removeItem(at:folder) }
+        let file = folder.appendingPathComponent("user.sqlite")
+        let c = try content(), p = try progress(file)
+        let matches = try await c.lookup("먹다",offset:0)
+        let id = try XCTUnwrap(matches.first).reference.contentID
+        let card = try await c.vocabularyCard(id:id)
+        let set = try await p.createVocabularySet(level:.intro,ids:[id])
+        var round = try await p.beginVocabularySet(set.id,contentVersion:29,restart:false)
+        round = try await p.updateVocabularySession(round.id,expectedRevision:round.revision,action:.expose(revision:card.revision,contentVersion:29))
+        round = try await p.updateVocabularySession(round.id,expectedRevision:round.revision,action:.reveal)
+        _ = try await p.updateVocabularySession(round.id,expectedRevision:round.revision,action:.decide(.known))
+        let state = try await p.reviewState(for:id,skill:"vocabulary")
+        let when = try XCTUnwrap(state).nextReviewAt
+        let early = try await p.reviewPlan(now:when.addingTimeInterval(-1),timeZoneID:"Asia/Tokyo")
+        XCTAssertEqual(early.next,when)
+        XCTAssertTrue(early.words.isEmpty)
+        let due = try await p.reviewPlan(now:when,timeZoneID:"Asia/Tokyo")
+        XCTAssertEqual(due.words,[id])
+        let s = try await p.beginReview(now:when,limit:20)
+        _ = try await p.exposeReview(sessionID:s.id,contentID:id,contentRevision:card.revision,contentVersion:29,now:when,timeZoneID:"Asia/Tokyo")
+        do {
+            _ = try await p.submitReview(sessionID:s.id,contentID:id,rating:.remembered,now:when,timeZoneID:"Asia/Tokyo")
+            XCTFail("Cannot rate a hidden answer")
+        } catch ReviewError.staleCard {}
+        _ = try await p.revealReview(sessionID:s.id,contentID:id,now:when)
+        let cold = try progress(file)
+        let resumed = try await cold.beginReview(now:when,limit:5)
+        XCTAssertEqual(resumed.id,s.id)
+        XCTAssertTrue(resumed.revealed)
+        let final = try await cold.submitReview(sessionID:s.id,contentID:id,rating:.difficult,now:when,timeZoneID:"Asia/Tokyo")
+        XCTAssertTrue(final.completed)
+        let report = try await cold.reviewResults(final.id)
+        XCTAssertEqual(report.again,[id]); XCTAssertEqual(report.remembered,0)
+        let scheduled = try await cold.reviewState(for:id,skill:"vocabulary")
+        XCTAssertNotEqual(scheduled,state)
+        XCTAssertEqual(report.earliest,scheduled?.nextReviewAt)
+        let practice = try await cold.beginLookupPractice(ids:report.again,kind:.vocabulary,now:when)
+        _ = try await cold.exposeReview(sessionID:practice.id,contentID:id,contentRevision:card.revision,contentVersion:29,now:when,timeZoneID:"Asia/Tokyo")
+        _ = try await cold.revealReview(sessionID:practice.id,contentID:id,now:when)
+        _ = try await cold.submitReview(sessionID:practice.id,contentID:id,rating:.remembered,now:when,timeZoneID:"Asia/Tokyo")
+        let after = try await cold.reviewState(for:id,skill:"vocabulary")
+        let summary = try await cold.reviewPlan(now:when,timeZoneID:"Asia/Tokyo")
+        XCTAssertEqual(after,scheduled)
+        XCTAssertEqual(summary.completed,[id])
+        XCTAssertEqual(summary.vocabulary.completedToday,1)
+        XCTAssertTrue(summary.words.isEmpty)
+        XCTAssertNil(summary.wordsPractice)
+    }
+
     func testActualSearchRankingTypesAndEmptyInput() async throws {
         let c = try content()
         for query in ["학교","学校"," 学校 "] {

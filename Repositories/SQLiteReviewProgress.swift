@@ -83,14 +83,17 @@ extension SQLiteProgressRepository {
         let active = try !db.query("SELECT 1 FROM review_sessions WHERE skill='vocabulary' AND status='active' LIMIT 1").isEmpty
         return ReviewSummary(due: due, overdue: overdue, completedToday: completed, hasActiveSession: active)
     }
+    func scheduledWordIDs(now: Date, limit: Int) throws -> [String] {
+        return try db.query("SELECT content_id FROM srs_state WHERE skill='vocabulary' AND algorithm=? AND algorithm_version=? AND due_at<=? AND NOT EXISTS(SELECT 1 FROM user_metadata unavailable WHERE unavailable.key='review.unavailable.v1.vocabulary.'||srs_state.content_id AND unavailable.value=COALESCE((SELECT value FROM user_metadata WHERE key='review.content-version.v1'),'0')) ORDER BY due_at,content_id LIMIT ?",
+            [.text(StepReviewScheduler.algorithm), .integer(Int64(StepReviewScheduler.version)), .real(now.timeIntervalSince1970), .integer(Int64(min(max(limit, 1), 30)))]).map { try $0.text("content_id") }
+    }
     func beginReview(now: Date, limit: Int = 20) async throws -> ReviewSession {
         try db.transaction {
             if let active = try db.query("SELECT id FROM review_sessions WHERE skill='vocabulary' AND status='active'").first {
                 guard let id = UUID(uuidString: try active.text("id")) else { throw ReviewError.invalidState }
                 return try readReviewSession(id)
             }
-            let ids = try db.query("SELECT content_id FROM srs_state WHERE skill='vocabulary' AND algorithm=? AND algorithm_version=? AND due_at<=? AND NOT EXISTS(SELECT 1 FROM user_metadata unavailable WHERE unavailable.key='review.unavailable.v1.vocabulary.'||srs_state.content_id AND unavailable.value=COALESCE((SELECT value FROM user_metadata WHERE key='review.content-version.v1'),'0')) ORDER BY due_at,content_id LIMIT ?",
-                [.text(StepReviewScheduler.algorithm), .integer(Int64(StepReviewScheduler.version)), .real(now.timeIntervalSince1970), .integer(Int64(min(max(limit, 1), 30)))]).map { try $0.text("content_id") }
+            let ids = try scheduledWordIDs(now: now, limit: limit)
             guard !ids.isEmpty else { throw ReviewError.nothingDue }
             let id = UUID(), stamp = now.timeIntervalSince1970
             try db.execute("INSERT INTO review_sessions(id,skill,status,started_at,updated_at) VALUES(?,'vocabulary','active',?,?)", [.text(id.uuidString), .real(stamp), .real(stamp)])

@@ -68,3 +68,27 @@ enum ReviewError: Error, LocalizedError, Equatable {
         }
     }
 }
+
+enum MistakeArea: Sendable { case grammar, listening }
+
+struct ReviewPlan: Sendable {
+    var vocabulary = ReviewSummary.empty
+    var grammar = ReviewSummary.empty
+    var listening = 0
+    var audioActive = false
+    var words: [ContentID] = []
+    var completed: [ContentID] = []
+    var next: Date?
+    var missedGrammar: [ContentID] = []
+    var missedListening: [ContentID] = []
+    var wordsPractice: ReviewSession?
+    var grammarPractice: ReviewSession?
+    var audioPractice = false
+    var total: Int { vocabulary.due + grammar.due + listening }
+}
+
+struct ReviewResults: Sendable {
+    var again: [ContentID] = []
+    var remembered = 0
+    var earliest: Date?
+}

@@ -279,3 +279,23 @@ struct StudyResult: View {
         .padding(.top, 16)
     }
 }
+
+struct LearningTurnHeader: View {
+    let title: String
+    let progress: String
+    let completed: Int
+    let total: Int
+
+    var body: some View {
+        VStack(spacing: 8) {
+            ViewThatFits(in: .horizontal) {
+                HStack { Text(title).fixedSize(); Spacer(); Text(progress).fixedSize() }
+                VStack(alignment: .leading, spacing: 6) { Text(title); Text(progress) }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .font(.subheadline.weight(.medium)).monospacedDigit()
+            ProgressView(value: Double(min(completed, total)), total: Double(max(total, 1)))
+                .tint(StudyTheme.primary).accessibilityLabel("問題の進み具合").accessibilityValue(progress)
+        }
+    }
+}

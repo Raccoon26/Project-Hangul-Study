@@ -2,11 +2,12 @@ import SwiftUI
 
 @MainActor
 struct GrammarReviewView: View {
+    private let services: AppContainer
     @StateObject private var model: GrammarReviewViewModel
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
     @EnvironmentObject private var audio: KoreanAudioService
-    init(services: AppContainer, practiceID: UUID? = nil) { _model = StateObject(wrappedValue: GrammarReviewViewModel(services:services, practiceID:practiceID)) }
+    init(services: AppContainer, practiceID: UUID? = nil) { self.services = services; _model = StateObject(wrappedValue: GrammarReviewViewModel(services:services, practiceID:practiceID)) }
     var body: some View {
         VStack(spacing:0) {
             HStack {
@@ -21,13 +22,12 @@ struct GrammarReviewView: View {
                     VStack(alignment:.leading,spacing:24) {
                         if model.empty { Text("今の復習はありません").font(.title2) }
                         else if model.session?.completed == true {
-                            Text("復習完了").font(.largeTitle)
-                            if let s = model.session, s.deferredCount > 0 {
-                                Text("\(s.completedCount)項目を確認し、利用できない\(s.deferredCount)項目を保留しました。記録と復習予定は残し、教材更新後に再確認します。")
-                            } else {
-                                Text(model.practiceID == nil ? "次の復習予定を保存しました。" : "練習結果を保存しました。復習予定は変更していません。")
+                            if let s = model.session {
+                                ReviewSummaryPanel(services:services,session:s,remaining:model.due).id(s.id)
+                                if s.deferredCount > 0 {
+                                    Text("保留した文法は学習済みにはなりません。復習予定を残し、教材更新後に再確認します。")
+                                }
                             }
-                            if model.due > 0 { Text("残り\(model.due)項目。続けても、あとで再開しても大丈夫です。").foregroundStyle(.secondary) }
                         } else if let q = model.question {
                             GrammarQuestionView(question:q.question,selected:q.selected,seed:stableSeed) { choice in Task { await model.answer(choice,expectedQuestionID:q.question.id) } }
                             if q.selected != nil, let card = model.card {
@@ -62,10 +62,9 @@ struct GrammarReviewView: View {
                                 if model.due > 0 { Task { await model.open() } } else { dismiss() }
                             }.buttonStyle(.borderedProminent)
                         } else if let q = model.question, let selected = q.selected {
-                            ForEach(ReviewRating.allCases,id:\.self) { rating in
-                                Button { Task { await model.rate(rating,expectedQuestionID:q.question.id) } } label: { Text(rating.title).frame(maxWidth:.infinity,minHeight:28) }
-                                    .buttonStyle(.bordered).accessibilityHint(model.practiceID == nil ? rating.hint : "今回の練習結果を記録します。復習予定は変更しません")
-                                    .disabled(rating == .remembered && !q.question.isCorrect(selected))
+                            RecallRatings(practice:model.practiceID != nil,canRemember:q.question.isCorrect(selected)) { rating in
+                                audio.stop()
+                                Task { await model.rate(rating,expectedQuestionID:q.question.id) }
                             }
                             if !q.question.isCorrect(selected) { Text(model.practiceID == nil ? "今回は「難しい」か「もう少し」で復習間隔を調整します。" : "今回は「難しい」か「もう少し」で記録します。").font(.caption).foregroundStyle(.secondary) }
                         }

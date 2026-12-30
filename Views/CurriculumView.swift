@@ -235,19 +235,155 @@ struct CurriculumReviewView: View {
     let services: AppContainer
     @EnvironmentObject private var app: AppModel
     @Environment(\.scenePhase) private var phase
-    @State private var showWords = false
-    @State private var showGrammar = false
+    @State private var plan = ReviewPlan()
+    @State private var words: [LookupEntry] = []
+    @State private var done: [LookupEntry] = []
+    @State private var started = false
+    @State private var version = UUID()
+    @State private var message: String?
+    @State private var route: PracticeDestination?
+
     var body: some View {
-        List {
-            Text("開始位置に関係なく、これまでの復習を続けます。1回最大20項目。残りは次の回に取り組めます。").foregroundStyle(Color.primary).fixedSize(horizontal:false,vertical:true)
-            Button("単語 \(app.reviews.due)語" + (app.reviews.hasActiveSession ? " · 続きから" : "")) { showWords = true }.frame(minHeight:44).disabled(app.reviews.due == 0 && !app.reviews.hasActiveSession)
-            Button("文法 \(app.grammarReviews.due)項目" + (app.grammarReviews.hasActiveSession ? " · 続きから" : "")) { showGrammar = true }.frame(minHeight:44).disabled(app.grammarReviews.due == 0 && !app.grammarReviews.hasActiveSession)
-            NavigationLink("リスニング \(app.listeningDue)項目" + (app.listeningReviewActive ? " · 続きから" : "")) { ListeningStudyView(services:services,level:nil) }.learningRow().disabled(app.listeningDue == 0 && !app.listeningReviewActive)
-            Text("復習を待つ間も、新しい内容を学べます。").font(.footnote)
-        }.navigationTitle("復習").navigationBarTitleDisplayMode(.inline).task { await app.refreshSummary() }
-            .onChange(of:phase) { if $0 == .active { Task { await app.refreshSummary() } } }
-            .onReceive(NotificationCenter.default.publisher(for:.NSCalendarDayChanged)) { _ in Task { await app.refreshSummary() } }
-            .fullScreenCover(isPresented:$showWords,onDismiss:{Task { await app.refreshSummary() }}) { ReviewSessionView(services:services) }
-            .fullScreenCover(isPresented:$showGrammar,onDismiss:{Task { await app.refreshSummary() }}) { GrammarReviewView(services:services) }
+        StudyColumn {
+            if let message {
+                Text(message)
+                Button("読み直す") { Task { await refresh() } }.buttonStyle(StudyActionStyle(primary: false))
+            } else if !started {
+                ProgressView("復習予定を確認中")
+            } else {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("今日の復習").font(.title.bold()).accessibilityAddTraits(.isHeader)
+                    Text("\(plan.total)項目").font(.largeTitle.bold()).monospacedDigit()
+                    Text("予定日を迎えた教材です。途中で閉じても、前回の位置から再開できます。")
+                }
+                StudySection("予定に沿って復習") {
+                    Button { route = .words(nil) } label: {
+                        StudyNavigationLabel(title: "単語 \(plan.vocabulary.due)語" + (plan.vocabulary.hasActiveSession ? " · 続きから" : ""))
+                    }.disabled(plan.vocabulary.due == 0 && !plan.vocabulary.hasActiveSession)
+                    Divider()
+                    Button { route = .grammar(nil) } label: {
+                        StudyNavigationLabel(title: "文法 \(plan.grammar.due)項目" + (plan.grammar.hasActiveSession ? " · 続きから" : ""))
+                    }.disabled(plan.grammar.due == 0 && !plan.grammar.hasActiveSession)
+                    Divider()
+                    NavigationLink {
+                        ListeningStudyView(services:services,level:nil)
+                    } label: {
+                        StudyNavigationLabel(title: "リスニング \(plan.listening)項目" + (plan.audioActive ? " · 続きから" : ""))
+                    }.disabled(plan.listening == 0 && !plan.audioActive)
+                }
+                StudySection("単語の予定") {
+                    LearningValueRow("今日の確認済み", value: "\(plan.vocabulary.completedToday)語")
+                    LearningValueRow("期限を過ぎた単語", value: "\(plan.vocabulary.overdue)語")
+                    if let next = plan.next {
+                        LearningValueRow("次の予定",value:next.formatted(date:.abbreviated,time:.shortened))
+                    }
+                    if !words.isEmpty {
+                        DisclosureGroup("復習する単語 · \(words.count)語") {
+                            reviewEntries(words, status:"予定")
+                        }.frame(minHeight:44)
+                    } else if plan.vocabulary.due == 0 {
+                        Text("今のところ、復習予定の単語はありません。")
+                    }
+                    if !done.isEmpty {
+                        DisclosureGroup("今日確認した単語 · \(done.count)語") {
+                            reviewEntries(done,status:"確認済み")
+                        }.frame(minHeight:44)
+                    }
+                    Text("復習時刻の早い順に最大30語を表示します。保留中の教材は学習済みにはなりません。").font(.footnote)
+                }
+                StudySection("自主練習") {
+                    Text("間違えた問題や選んだ教材を練習できます。次の復習日は変わりません。").font(.subheadline)
+                    if let s = plan.wordsPractice { resume(s, title:"単語の練習を再開") }
+                    if let s = plan.grammarPractice { resume(s, title:"文法の練習を再開") }
+                    if plan.audioPractice {
+                        NavigationLink("聞き取りの自主練習を再開") {
+                            ListeningStudyView(services:services,level:nil,resumeScope:ListeningSession.mistakesScope)
+                        }.learningRow()
+                    }
+                    NavigationLink { SavedContentView(services:services,initial:.difficult,initialKind:.vocabulary) } label: {
+                        StudyNavigationLabel(title:"苦手な単語")
+                    }
+                    NavigationLink { SavedContentView(services:services,initial:.difficult,initialKind:.grammar,errorsOnly:true) } label: {
+                        StudyNavigationLabel(title:"文法の間違い · \(plan.missedGrammar.count)項目")
+                    }
+                    NavigationLink { ListeningErrorsView(services:services) } label: {
+                        StudyNavigationLabel(title:"聞き取りの間違い · \(plan.missedListening.count)問")
+                    }
+                    NavigationLink { SavedContentView(services:services) } label: {
+                        StudyNavigationLabel(title:"お気に入り・選んで練習")
+                    }
+                    NavigationLink { MaintenanceView(services:services) } label: {
+                        StudyNavigationLabel(title:"維持学習")
+                    }
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .navigationTitle("復習").navigationBarTitleDisplayMode(.inline)
+        .task { await refresh() }
+        .onChange(of:phase) { if $0 == .active { Task { await refresh() } } }
+        .onReceive(NotificationCenter.default.publisher(for:.NSCalendarDayChanged)) { _ in Task { await refresh() } }
+        .fullScreenCover(item:$route,onDismiss:{Task { await refresh() }}) { target in
+            switch target {
+            case .words(let id): ReviewSessionView(services:services,practiceID:id)
+            case .grammar(let id): GrammarReviewView(services:services,practiceID:id)
+            }
+        }
+    }
+
+    private enum PracticeDestination: Identifiable {
+        case words(UUID?), grammar(UUID?)
+        var id: String {
+            switch self {
+            case .words(let id): return "words" + (id?.uuidString ?? "")
+            case .grammar(let id): return "grammar" + (id?.uuidString ?? "")
+            }
+        }
+    }
+
+    private func reviewEntries(_ entries:[LookupEntry],status:String) -> some View {
+        ForEach(entries) { entry in
+            HStack(alignment:.firstTextBaseline,spacing:12) {
+                Text(entry.title).font(.title3.weight(.semibold))
+                Spacer()
+                Text(status).font(.subheadline)
+            }.padding(.vertical,6).accessibilityElement(children:.combine)
+        }
+    }
+
+    private func resume(_ s:ReviewSession,title:String) -> some View {
+        Button { route = s.skill == "grammar" ? .grammar(s.id) : .words(s.id) } label: {
+            StudyNavigationLabel(title:title+" · \(s.processedCount)/\(s.ids.count)")
+        }
+    }
+
+    private func refresh() async {
+        let token = UUID()
+        version = token
+        await app.refreshSummary()
+        do {
+            try await services.progress.configureReviewContentVersion(services.metadata.contentVersion)
+            let new = try await services.progress.reviewPlan(now:Date(),timeZoneID:TimeZone.current.identifier)
+            let dueRows = try await titles(new.words)
+            let reviewed = try await titles(new.completed)
+            guard version == token else { return }
+            plan = new
+            words = dueRows
+            done = reviewed
+            started = true
+            message = nil
+        } catch is CancellationError {
+        } catch { if version == token { message = LearningErrorMessage.message(for:error) } }
+    }
+
+    private func titles(_ ids:[ContentID]) async throws -> [LookupEntry] {
+        var result:[LookupEntry] = []
+        for id in ids {
+            try Task.checkCancellation()
+            if let entry = try await services.content.lookupEntry(LookupReference(contentID:id,kind:.vocabulary)) {
+                result.append(entry)
+            }
+        }
+        return result
     }
 }

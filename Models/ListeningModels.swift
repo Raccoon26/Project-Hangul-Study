@@ -62,6 +62,15 @@ struct ListeningSession: Codable, Sendable {
     var retrySuccess = 0
     var playCount = 0
     var slowCount = 0
+    // Scope is already part of the saved snapshot. A personal drill owns
+    // neither a course attempt nor an SRS rating, even on its first answer.
+    static let mistakesScope = "drill:listening"
+    var independent: Bool { scope == Self.mistakesScope }
+    var roundTotal: Int { retrying ? wrong : questions.count }
+    var roundIndex: Int { retrying ? wrong - retry.count : position + 1 }
+    var progressTitle: String { "\(min(roundIndex, roundTotal)) / \(roundTotal)" }
+    var mayAnswer: Bool { heard && result == nil && current != nil }
+
     var current: ListeningQuestion? { questions.indices.contains(position) ? questions[position] : nil }
     var completed: Bool { current == nil }
     // Do not create answer choices in the visual or accessibility tree until

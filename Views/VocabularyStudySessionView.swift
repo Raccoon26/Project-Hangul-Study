@@ -89,9 +89,16 @@ struct VocabularyStudySessionView: View {
     }
     private func roundSummary(_ state: VocabularySession) -> some View {
         VStack(alignment: .leading, spacing: 20) {
-            Text("\(state.round)周目を終えました").font(.title2.weight(.semibold))
-            Text("覚えている  \(state.order.count - state.deferred.count)語").monospacedDigit()
-            Text("まだ覚えていない  \(state.deferred.count)語").font(.largeTitle.weight(.medium))
+            Image(systemName:"arrow.triangle.2.circlepath").font(.largeTitle)
+                .foregroundStyle(StudyTheme.primary).frame(maxWidth:.infinity).accessibilityHidden(true)
+            Text("\(state.round)周目を終えました").font(.title.bold()).accessibilityAddTraits(.isHeader)
+            VStack(alignment:.leading,spacing:14) {
+                Text("覚えている  \(state.order.count - state.deferred.count)語").font(.headline)
+                Divider()
+                Text("まだ覚えていない  \(state.deferred.count)語").font(.title2.bold())
+            }
+            .monospacedDigit().frame(maxWidth:.infinity,alignment:.leading)
+            .padding(16).background(StudyTheme.pale, in: RoundedRectangle(cornerRadius: 8))
             Text("「まだ覚えていない」を選んだ単語だけを、もう一度確認しましょう。").foregroundStyle(.secondary)
             if state.deferred.count == 1 {
                 Text("最後の1語です。少し間を置いてから続けても大丈夫です。").font(.subheadline).foregroundStyle(.secondary)
@@ -120,7 +127,7 @@ struct VocabularyStudySessionView: View {
                         }.buttonStyle(.borderedProminent)
                     } else if state.needsNextRound {
                         Button { perform(.nextRound, revision:state.revision) } label: {
-                            Text("\(state.round + 1)周目へ").frame(maxWidth: .infinity, minHeight: 28)
+                            Text("\(state.round + 1)周目へ").frame(maxWidth: .infinity, minHeight: 32)
                         }.buttonStyle(.borderedProminent)
                     } else if model.card != nil {
                         if !state.revealed {
