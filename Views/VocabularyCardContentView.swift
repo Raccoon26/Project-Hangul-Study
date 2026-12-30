@@ -74,7 +74,7 @@ struct VocabularyCardContentView: View {
         if let message = audio.message { Text(message).font(.footnote).foregroundStyle(.secondary) }
     }
     @ViewBuilder private func audioButtons(_ request: LearningAudio, label: String) -> some View {
-        Button { audio.play(request, speed: .normal) } label: {
+        Button { audio.play(request, speed: StudyDisplay.speed()) } label: {
             Label(label, systemImage: "speaker.wave.2").fixedSize(horizontal:false,vertical:true).frame(maxWidth:.infinity,minHeight:44)
         }.accessibilityLabel(label + "。通常の速さ")
         Button { audio.play(request,speed:.slow) } label: { Text("ゆっくり").fixedSize(horizontal:false,vertical:true).frame(maxWidth:.infinity,minHeight:44) }
@@ -119,7 +119,7 @@ struct HandwritingPractice: View {
                         .accessibilityAddTraits(.isHeader)
                     if let request {
                         if audio.availability(for: request) == .available {
-                            Button { audio.play(request, speed: .normal) } label: {
+                            Button { audio.play(request, speed: StudyDisplay.speed()) } label: {
                                 Label("音を聞く", systemImage: "speaker.wave.2").frame(minHeight: 44)
                             }
                         } else if let note = audio.availability(for: request).message {

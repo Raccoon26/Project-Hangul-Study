@@ -49,3 +49,38 @@ struct PracticeSelection {
         else if canToggle(id) { ids.append(id) }
     }
 }
+
+enum DictionaryFilter: String, CaseIterable, Identifiable {
+    case all = "すべて", words = "単語", grammar = "文法", examples = "例文"
+    var id: String { rawValue }
+    var kind: String {
+        switch self {
+        case .words: return "vocabulary"
+        case .grammar: return "grammar"
+        default: return ""
+        }
+    }
+}
+
+/// Local history stores only explicit searches and example IDs, never question text or drafts.
+struct SearchLibrary: Codable, Equatable {
+    var searches: [String] = []
+    var examples: [String] = []
+    mutating func remember(_ query: String) {
+        let key = query.precomposedStringWithCanonicalMapping.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard !key.isEmpty, key.count <= 100, !key.contains("\0") else { return }
+        searches.removeAll { $0.lowercased() == key.lowercased() }
+        searches.insert(key,at:0)
+        searches = Array(searches.prefix(10))
+    }
+    mutating func toggle(_ id: String) {
+        if examples.contains(id) { examples.removeAll { $0 == id } }
+        else { examples.insert(id,at:0) }
+    }
+}
+
+extension SearchLibrary {
+    static func read(_ data: Data) -> SearchLibrary {
+        (try? JSONDecoder().decode(Self.self,from:data)) ?? Self()
+    }
+}

@@ -882,3 +882,97 @@ final class StudyJourneyTests: XCTestCase {
     }
 
 }
+
+extension StudyJourneyTests {
+    func test19ExampleFilterAudioHistoryAndSavedDetailSurviveRelaunch() throws {
+        app.tabBars.buttons["検索"].tap()
+        tap("例文")
+        XCTAssertTrue(searchInput.waitForExistence(timeout:12))
+        searchInput.tap()
+        searchInput.typeText("택배를 받았어요.\n")
+        tap("宅配便を受け取りました。",contains:true)
+        XCTAssertTrue(app.navigationBars["例文詳細"].waitForExistence(timeout:15))
+        let korean = app.staticTexts["sentence-original"]
+        XCTAssertTrue(korean.waitForExistence(timeout:12))
+        XCTAssertEqual(korean.label,"택배를 받았어요.")
+        captureLesson("Sentence")
+        tap("例文を聞く")
+        if app.buttons["保存する"].exists { tap("保存する") }
+        XCTAssertTrue(app.buttons["保存を解除"].waitForExistence(timeout:10))
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.tabBars.buttons["検索"].waitForExistence(timeout:30))
+        app.tabBars.buttons["検索"].tap()
+        XCTAssertTrue(app.buttons["택배를 받았어요."].waitForExistence(timeout:12))
+        captureLesson("RecentSearch")
+        tap("保存した例文")
+        tap("宅配便を受け取りました。",contains:true)
+        tap("保存を解除")
+        XCTAssertTrue(app.buttons["保存する"].waitForExistence(timeout:8))
+        app.navigationBars.buttons.firstMatch.tap()
+        app.navigationBars.buttons.firstMatch.tap()
+        tap("택배를 받았어요.")
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format:"label CONTAINS %@","宅配便")).firstMatch.waitForExistence(timeout:10))
+        captureLesson("Matches")
+        tap("検索語を消す")
+        searchInput.tap()
+        searchInput.typeText("zzunlistedfourxyz\n")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format:"label CONTAINS %@","見つかりません")).firstMatch.waitForExistence(timeout:10))
+        captureLesson("EmptySearch")
+    }
+
+    func test20ActualRecordsSwitchPeriodAndInspectCourse() throws {
+        app.tabBars.buttons["記録"].tap()
+        let anchor = app.staticTexts["学習アクション"]
+        XCTAssertTrue(anchor.waitForExistence(timeout:45))
+        captureLesson("Records")
+        for label in ["今週","今月","累計","今日"] {
+            tap(label)
+            XCTAssertTrue(app.buttons[label].isSelected)
+            XCTAssertTrue(app.staticTexts["records-period"].waitForExistence(timeout:10))
+        }
+        let scheduled = app.staticTexts["今できる復習"]
+        XCTAssertTrue(reveal(scheduled))
+        captureLesson("ReviewDue")
+        let course = app.staticTexts["コース別の進み具合"]
+        XCTAssertTrue(reveal(course))
+        captureLesson("Courses")
+    }
+
+    func test21AppearanceSurvivesColdLaunchAndStoreExplainsRestore() throws {
+        openSettings()
+        captureLesson("Settings")
+        tap("毎日の通知と時間")
+        XCTAssertTrue(app.navigationBars["学習通知"].waitForExistence(timeout:12))
+        XCTAssertTrue(app.switches["毎日通知する"].waitForExistence(timeout:10))
+        captureLesson("Reminder")
+        try app.performAccessibilityAudit()
+        app.navigationBars.buttons.firstMatch.tap()
+        tap("外観と文字サイズ")
+        XCTAssertTrue(app.navigationBars["外観と文字サイズ"].waitForExistence(timeout:12))
+        let dark = app.buttons["ダーク"]
+        XCTAssertTrue(dark.waitForExistence(timeout:8))
+        let original = try XCTUnwrap(["自動","ライト","ダーク"].first { app.buttons[$0].isSelected })
+        let newValue = original == "ダーク" ? "ライト" : "ダーク"
+        tap(newValue)
+        XCTAssertTrue(app.buttons[newValue].isSelected)
+        captureLesson("Appearance")
+        app.terminate(); app.launch()
+        openSettings()
+        tap("外観と文字サイズ")
+        XCTAssertTrue(app.buttons[newValue].waitForExistence(timeout:10))
+        XCTAssertTrue(app.buttons[newValue].isSelected)
+        tap(original)
+        app.navigationBars.buttons.firstMatch.tap()
+        tap("プライバシーとデータ")
+        XCTAssertTrue(app.navigationBars["プライバシーとデータ"].waitForExistence(timeout:10))
+        captureLesson("Privacy")
+        tap("広告を削除・購入を復元")
+        let restore = app.buttons["購入を復元"]
+        XCTAssertTrue(restore.waitForExistence(timeout:15))
+        XCTAssertTrue(reveal(restore))
+        captureLesson("Store")
+        XCTAssertTrue(app.buttons["購入を復元"].isEnabled)
+        try app.performAccessibilityAudit()
+    }
+}

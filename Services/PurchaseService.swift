@@ -85,13 +85,21 @@ final class PurchaseService: ObservableObject {
     private var refreshTask: Task<Void, Never>?
     private var generation = 0
     private var started = false
+    private let placeOrder: @MainActor (Product) async throws -> Product.PurchaseResult
     private let fetchProducts: @MainActor ([String]) async throws -> [Product]
 
+    convenience init(cache: any PurchaseCacheStoring = PurchaseCacheStore(),
+                     fetchProducts: @escaping @MainActor ([String]) async throws -> [Product] = { ids in
+                         try await Product.products(for:ids)
+                     }) {
+        self.init(cache:cache,placeOrder:{ try await $0.purchase() },fetchProducts:fetchProducts)
+    }
+
     init(cache: any PurchaseCacheStoring = PurchaseCacheStore(),
-         fetchProducts: @escaping @MainActor ([String]) async throws -> [Product] = { ids in
-             try await Product.products(for: ids)
-         }) {
+         placeOrder: @escaping @MainActor (Product) async throws -> Product.PurchaseResult,
+         fetchProducts: @escaping @MainActor ([String]) async throws -> [Product]) {
         self.cache = cache
+        self.placeOrder = placeOrder
         self.fetchProducts = fetchProducts
         state = cache.load().initialState
     }
@@ -108,7 +116,7 @@ final class PurchaseService: ObservableObject {
         refreshTask = Task { [weak self] in await self?.refresh() }
     }
     func loadProduct() async {
-        guard !loadingProduct, product == nil else { return }
+        guard !loadingProduct, !busy, product == nil else { return }
         loadingProduct = true; message = nil; defer { loadingProduct = false }
         do {
             let catalog = try await fetchProducts([MonetizationConfiguration.productID])
@@ -123,16 +131,18 @@ final class PurchaseService: ObservableObject {
         guard !busy, let product, !state.protectsPurchase, state != .checking else { return }
         busy = true; message = nil; defer { busy = false }
         do {
-            switch try await product.purchase() {
+            switch try await placeOrder(product) {
             case .success(let verification): await receive(verification)
             case .pending: state = state.applying(.pending, hasVerifiedCache:cache.read() != nil); message = "購入の承認を待っています。承認されると広告が削除されます。"
-            case .userCancelled: state = state.applying(.cancelled, hasVerifiedCache:cache.read() != nil)
+            case .userCancelled:
+                state = state.applying(.cancelled, hasVerifiedCache:cache.read() != nil)
+                message = "購入をキャンセルしました。料金は発生していません。"
             @unknown default: message = "購入状態を確認できませんでした。「購入を復元」から確認できます。"
             }
         } catch { message = "購入を完了できませんでした。時間を置いて、もう一度お試しください。" }
     }
     func restore() async {
-        guard !busy else { return }; busy = true; message = nil
+        guard !busy, !loadingProduct else { return }; busy = true; message = nil
         defer { busy = false }
         do {
             try await AppStore.sync()

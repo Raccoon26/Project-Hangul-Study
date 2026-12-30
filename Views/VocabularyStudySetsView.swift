@@ -5,6 +5,8 @@ struct VocabularyStudySetsView: View {
     let services: AppContainer
     var level: LearningLevel = .intro
     @EnvironmentObject private var app: AppModel
+    @AppStorage(StudyDisplay.newSet) private var requested = VocabularySetCatalog.chapterSize
+    private var capacity: Int { VocabularySetCatalog.size(requested) }
     @State private var sets: [VocabularyStudySet] = []
     @State private var total = 0
     @State private var resumeSet: VocabularyStudySet?
@@ -14,18 +16,23 @@ struct VocabularyStudySetsView: View {
     @State private var selection: VocabularyStudySet?
     private var chapters: [StudyChapter] {
         var result: [StudyChapter] = []
-        var offset = 0
+        var used = 0, allocated = 0
         for set in sets {
-            let number = offset / VocabularySetCatalog.chapterSize + 1
-            if result.last?.id != number { result.append(StudyChapter(id: number)) }
+            let count = set.vocabularyIDs.count
+            let fill = VocabularySetCatalog.nextFill(used,adding:count,capacity:capacity)
+            if result.isEmpty || fill == count {
+                result.append(StudyChapter(id:result.count+1,offset:allocated))
+            }
             result[result.count - 1].sets.append(set)
-            offset += set.vocabularyIDs.count
+            used = fill
+            allocated += count
         }
         return result
     }
 
     private struct StudyChapter: Identifiable {
         let id: Int
+        let offset: Int
         var sets: [VocabularyStudySet] = []
         var completed: Int {
             sets.filter { $0.completedCount > 0 }.reduce(0) { $0 + $1.vocabularyIDs.count }
@@ -38,9 +45,9 @@ struct VocabularyStudySetsView: View {
                 Text("\(total)語").font(.title2).monospacedDigit()
                 if sets.isEmpty && total > 0 {
                     Text("第1章").font(.headline)
-                    StudyProgress(completed: 0, total: min(total, VocabularySetCatalog.chapterSize))
+                    StudyProgress(completed: 0, total: min(total, capacity))
                 }
-                Text("1章は最大50語。約20語ずつに分け、まだ覚えていない単語だけを次の周で繰り返します。")
+                Text("1章は最大\(capacity)語。新しいセットは最大\(min(capacity,VocabularySetCatalog.partSize))語です。まだ覚えていない単語だけを次の周で繰り返します。")
                     .foregroundStyle(.secondary)
                 Text("完了したセットはいつでも学び直せます。").font(.footnote).foregroundStyle(.secondary)
             }
@@ -54,7 +61,8 @@ struct VocabularyStudySetsView: View {
             }
             ForEach(chapters) { chapter in
                 Section {
-                    let size = min(VocabularySetCatalog.chapterSize, max(0, total - (chapter.id - 1) * VocabularySetCatalog.chapterSize))
+                    let assigned = chapter.sets.reduce(0) { $0 + $1.vocabularyIDs.count }
+                        let size = chapter.id < chapters.count ? assigned : max(assigned,min(capacity,total-chapter.offset))
                     LabeledContent("確認済み", value: "\(chapter.completed) / \(size)語")
                     StudyProgress(completed: chapter.completed, total: size)
                     ForEach(chapter.sets) { set in
@@ -110,7 +118,7 @@ struct VocabularyStudySetsView: View {
         guard !busy else { return }
         busy = true; errorMessage = nil
         defer { busy = false }
-        do { selection = try await VocabularySetCatalog(content: services.content, progress: services.progress).createChapterPart(level: level) }
+        do { selection = try await VocabularySetCatalog(content: services.content, progress: services.progress).createChapterPart(level:level,chapter:capacity) }
         catch { errorMessage = LearningErrorMessage.message(for: error) }
     }
 }
