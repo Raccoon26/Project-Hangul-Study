@@ -76,104 +76,200 @@ struct LookupRow: View {
 struct SavedContentView: View {
     let services: AppContainer
     @State private var list: SavedList
-    @State private var kind = ""
-    @State private var rows: [SavedRow] = []
-    @State private var more = false
-    @State private var offset = 0
-    @State private var loading = false
-    @State private var saving = false
+    @State private var kind: LookupKind
+    @State private var mistakes: Bool
+    @State private var rows: [LookupEntry] = []
+    @State private var page = 0
     @State private var generation = UUID()
+    @State private var more = false
+    @State private var busy = false
+    @State private var preparing = false
+    @State private var missing: [LookupReference] = []
+    @State private var selected = PracticeSelection()
     @State private var error: String?
     @State private var practice: LookupPractice?
-    private struct SavedRow: Identifiable {
-        let ref: LookupReference; let entry: LookupEntry?
-        var id: String { ref.id }
+    @State private var active: ReviewSession?
+
+    init(services: AppContainer, initial: SavedList = .favorites, initialKind: LookupKind = .vocabulary, errorsOnly: Bool = false) {
+        self.services = services
+        _list = State(initialValue:initial)
+        _kind = State(initialValue:initialKind)
+        _mistakes = State(initialValue: errorsOnly)
     }
-    init(services: AppContainer, initial: SavedList = .favorites) { self.services = services; _list = State(initialValue:initial) }
-    private var selection: String { list.rawValue + kind }
+    private var filter: String { list.rawValue + kind.rawValue + String(mistakes) }
+
     var body: some View {
-        List {
-            Section {
-                Picker("一覧",selection:$list) { ForEach(SavedList.allCases,id:\.self) { Text($0.title).tag($0) } }
-                Picker("種類",selection:$kind) { Text("すべて").tag(""); ForEach(LookupKind.allCases,id:\.self) { Text($0.title).tag($0.rawValue) } }
-            }.disabled(saving)
-            if list == .difficult {
-                Text("過去30日以内に繰り返し難しかった復習項目です。最近の結果と復習段階を使い、以前の間違いだけで固定しません。").font(.footnote).foregroundStyle(Color.primary)
+        StudyColumn {
+            if mistakes {
+                Text("最後に間違えた文法を新しい順に最大20項目表示します。正答した文法は次回の一覧から外れます。")
+                    .font(.subheadline)
+            } else {
+                HStack {
+                    Picker("一覧",selection:$list) {
+                        ForEach(SavedList.allCases,id:\.self) { Text($0.title).tag($0) }
+                    }.tint(StudyTheme.dark).frame(minHeight:44)
+                    Spacer()
+                    Picker("教材",selection:$kind) {
+                        ForEach(LookupKind.allCases,id:\.self) { Text($0.title).tag($0) }
+                    }.tint(StudyTheme.dark).frame(minHeight:44)
+                }.disabled(preparing)
+                if list == .difficult {
+                    Text("過去30日以内に繰り返し難しかった復習項目です。最近の正誤と復習段階に応じて変わります。").font(.footnote)
+                }
+            }
+
+            if !mistakes && kind == .grammar {
+                NavigationLink("間違えた文法だけを確認") {
+                    SavedContentView(services:services,initial:.difficult,initialKind:.grammar,errorsOnly:true)
+                }.learningRow()
+            }
+            if let active {
+                Button("途中の自主練習を再開 · \(active.processedCount)/\(active.ids.count)") {
+                    practice = LookupPractice(id: active.id,kind:kind)
+                }.buttonStyle(StudyActionStyle()).disabled(busy || preparing)
+                Text("今の自主練習を終えると、新しい項目を選べます。").font(.subheadline)
+            } else if !rows.isEmpty {
+                Button(selected.ids.isEmpty ? "先頭から選ぶ · 最大20項目" : "選択を解除") {
+                    if selected.ids.isEmpty { selected = PracticeSelection(Array(rows.prefix(20).map(\.reference.contentID))) }
+                    else { selected = PracticeSelection() }
+                }.frame(minHeight:44)
+            }
+
+            if rows.isEmpty && !busy && error == nil {
+                Text(mistakes ? "今は文法の間違いがありません。" : "まだ項目がありません。").font(.headline)
             }
             if !rows.isEmpty {
-                Section("選んで練習") {
-                    ForEach(LookupKind.allCases,id:\.self) { type in
-                        if rows.contains(where: { $0.entry?.reference.kind == type }) {
-                            Button("この一覧の" + type.title + "を練習 · 最大20項目") { start(type) }.frame(minHeight:44).disabled(saving || loading)
+                StudySection {
+                    ForEach(rows) { entry in
+                        let key = entry.reference.contentID
+                        HStack(alignment:.top, spacing:10) {
+                            if active == nil {
+                                PracticeCheck(title:entry.title,selected:selected.ids.contains(key),iconOnly:true) {
+                                    selected.toggle(key)
+                                }
+                                .disabled(!selected.canToggle(key) || preparing)
+                            }
+                            NavigationLink { LookupDetailView(services:services,reference:entry.reference) } label: {
+                                LookupRow(entry:entry).frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
+                            }.buttonStyle(.plain)
                         }
-                    }
-                    Text("表示した項目から練習します。途中の自主練習があれば再開します。復習予定は変更しません。").font(.footnote).foregroundStyle(Color.primary)
-                }
-            }
-            if loading { ProgressView() }
-            if rows.isEmpty && !loading && error == nil { Text("まだ項目はありません").foregroundStyle(Color.primary) }
-            ForEach(rows) { row in
-                if let entry = row.entry {
-                    NavigationLink { LookupDetailView(services:services,reference:row.ref) } label: { LookupRow(entry:entry) }
-                } else {
-                    VStack(alignment:.leading,spacing:8) {
-                        Text("この教材は現在利用できません").foregroundStyle(Color.primary)
-                        if list == .favorites { Button("保存から外す") { remove(row.ref) }.disabled(saving).frame(minHeight:44) }
+                        if entry.id != rows.last?.id { Divider() }
                     }
                 }
             }
-            if more { Button("さらに表示") { Task { await load(reset:false) } }.disabled(loading || saving).frame(minHeight:44) }
-            if let error = error { Text(error); Button("読み直す") { Task { await load(reset:true) } } }
-        }.navigationTitle("学習管理")
-            .task(id:selection) { await load(reset:true) }
-            .fullScreenCover(item:$practice,onDismiss:{Task { await load(reset:true) }}) { p in
-                if p.kind == .vocabulary { ReviewSessionView(services:services,practiceID:p.id) }
-                else { GrammarReviewView(services:services,practiceID:p.id) }
+            ForEach(missing) { ref in
+                Text("この教材は現在利用できません。")
+                if list == .favorites && !mistakes {
+                    Button("保存から外す") { Task { await remove(ref) } }
+                        .disabled(preparing || busy).frame(minHeight:44)
+                }
             }
+            if busy { ProgressView() }
+            if more { Button("さらに表示") { Task { await load(reset:false) } }.frame(minHeight:44).disabled(busy || preparing) }
+            if let error { Text(error); Button("読み直す") { Task { await load(reset:true) } } }
+        }
+        .navigationTitle(mistakes ? "文法の間違い" : "学習管理")
+        .navigationBarTitleDisplayMode(.inline)
+        .safeAreaInset(edge:.bottom) {
+            if active == nil && !rows.isEmpty {
+                VStack(spacing:8) {
+                    Text("自主練習 · 復習予定は変更しません").font(.footnote)
+                    Button("選んだ\(kind.title)を練習 · \(selected.ids.count) / 20") { Task { await start() } }
+                        .buttonStyle(StudyActionStyle()).disabled(selected.ids.isEmpty || preparing || busy)
+                }.padding(14).background(Color(uiColor:.systemBackground))
+            }
+        }
+        .task(id:filter) { await load(reset:true) }
+        .fullScreenCover(item:$practice,onDismiss:{ Task { await load(reset:true) } }) { p in
+            if p.kind == .vocabulary { ReviewSessionView(services:services,practiceID:p.id) }
+            else { GrammarReviewView(services:services,practiceID:p.id) }
+        }
     }
+
     private func load(reset: Bool) async {
-        if !reset && loading { return }
-        let token = UUID(); generation = token; loading = true; error = nil
-        let requested = selection, selectedList = list
-        if reset { rows = []; offset = 0; more = false }
-        let page = offset
-        defer { if token == generation { loading = false } }
+        if !reset && busy { return }
+        let token = UUID(), requested = filter, mode = list, type = kind, errorsOnly = mistakes
+        generation = token
+        busy = true
+        error = nil
+        if reset { rows = []; missing = []; page = 0; more = false; selected = PracticeSelection(); active = nil }
+        defer { if generation == token { busy = false } }
         do {
-            let refs = try await services.progress.savedReferences(list:selectedList,kind:LookupKind(rawValue:kind),offset:page,now:Date())
-            var values: [SavedRow] = []
+            let offset = page
+            let refs: [LookupReference]
+            if errorsOnly {
+                refs = try await services.progress.recentMistakes(for:.grammar).map { LookupReference(contentID:$0,kind:.grammar) }
+            } else {
+                refs = try await services.progress.savedReferences(list:mode,kind:type,offset:offset,now:Date())
+            }
+            let previous = try await services.progress.activePractice(kind:type)
+            var loaded: [LookupEntry] = []
+            var unavailable: [LookupReference] = []
             for ref in refs {
                 try Task.checkCancellation()
-                values.append(SavedRow(ref:ref,entry:try await services.content.lookupEntry(ref)))
+                if let entry = try await services.content.lookupEntry(ref) { loaded.append(entry) }
+                else { unavailable.append(ref) }
             }
             try Task.checkCancellation()
-            guard token == generation, selection == requested else { return }
-            rows += values; offset = page + refs.count; more = refs.count == 30
-        } catch is CancellationError {} catch { if token == generation { self.error = LearningErrorMessage.message(for: error) } }
-    }
-    private func remove(_ ref: LookupReference) {
-        guard !saving else { return }; saving = true
-        Task {
-            defer { saving = false }
-            do { try await services.progress.setFavorite(ref,enabled:false); await load(reset:true) }
-            catch { self.error = LearningErrorMessage.message(for: error) }
+            guard token == generation, requested == filter else { return }
+            active = previous
+            let seen = Set(rows.map(\.id))
+            rows += loaded.filter { !seen.contains($0.id) }
+            missing += unavailable
+            page += refs.count
+            more = !errorsOnly && refs.count == 30
+        } catch is CancellationError {} catch {
+            if generation == token { self.error = LearningErrorMessage.message(for:error) }
         }
     }
-    private func start(_ type: LookupKind) {
-        guard !saving else { return }; saving = true
-        let refs = Array(rows.compactMap(\.entry).filter { $0.reference.kind == type }.prefix(20)).map(\.reference)
-        Task {
-            defer { saving = false }
-            do {
-                for ref in refs {
-                    if type == .vocabulary { _ = try await services.content.vocabularyCard(id:ref.contentID) }
-                    else { _ = try await services.content.grammarCard(id:ref.contentID) }
-                }
-                let session = try await services.progress.beginLookupPractice(ids:refs.map(\.contentID),kind:type,now:Date())
-                practice = LookupPractice(id:session.id,kind:type)
-            } catch { self.error = LearningErrorMessage.message(for: error) }
-        }
+
+    private func remove(_ ref:LookupReference) async {
+        guard !preparing else { return }
+        preparing = true
+        defer { preparing = false }
+        do {
+            try await services.progress.setFavorite(ref,enabled:false)
+            await load(reset:true)
+        } catch { self.error = LearningErrorMessage.message(for:error) }
+    }
+
+    private func start() async {
+        guard !preparing, !busy, active == nil, !selected.ids.isEmpty else { return }
+        let type = kind, ids = selected.ids
+        preparing = true
+        defer { preparing = false }
+        do {
+            for id in ids {
+                if type == .vocabulary { _ = try await services.content.vocabularyCard(id:id) }
+                else { _ = try await services.content.grammarCard(id:id) }
+            }
+            let snapshot = try await services.progress.beginLookupPractice(ids:ids,kind:type,now:Date())
+            practice = LookupPractice(id:snapshot.id,kind:type)
+        } catch { self.error = LearningErrorMessage.message(for:error) }
     }
 }
+
+struct PracticeCheck: View {
+    let title: String
+    let selected: Bool
+    var iconOnly = false
+    let toggle: () -> Void
+
+    var body: some View {
+        Button(action:toggle) {
+            HStack(spacing:12) {
+                Image(systemName:selected ? "checkmark.square.fill":"square")
+                    .font(.title2).foregroundStyle(StudyTheme.primary).accessibilityHidden(true)
+                if !iconOnly { Text(title).multilineTextAlignment(.leading).frame(maxWidth:.infinity,alignment:.leading) }
+            }
+            .frame(minWidth:44,minHeight:44).contentShape(Rectangle())
+        }.buttonStyle(.plain)
+            .accessibilityLabel(iconOnly ? "自主練習の選択" : title)
+            .accessibilityValue(iconOnly ? title : "")
+            .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
 @MainActor
 struct LookupPracticeResumeView: View {
     let services: AppContainer

@@ -40,6 +40,8 @@ struct BundleRecordingResolver: RecordingResolving {
 @MainActor
 final class KoreanAudioService: ObservableObject, LearningAudioPlaying {
     @Published private(set) var completedPlaybackCount = 0
+    private(set) var completedRequest: UUID?
+    var currentRequest: UUID { generation }
     @Published private(set) var isPlaying = false
     @Published private(set) var speed: AudioSpeed = .normal
     @Published private(set) var message: String?
@@ -64,11 +66,24 @@ final class KoreanAudioService: ObservableObject, LearningAudioPlaying {
         guard availability == .available else { message = availability.message; return false }
         let request = generation
         self.speed = speed; message = nil; isPlaying = true
-        let finished: @MainActor (Bool) -> Void = { [weak self] success in
-            guard let self = self, self.generation == request else { return }
+        // A backend may synchronously call its delegate while starting.
+        // Authorize one completion only after start itself has succeeded.
+        var accepted: Bool?
+        var pending: Bool?
+        var resolved = false
+        let finished: @MainActor (Bool) -> Void = { [weak self] reported in
+            guard let self, self.generation == request, !resolved else { return }
+            guard let accepted else { pending = reported; return }
+            resolved = true
             self.isPlaying = false
+            // A refused start can only resolve as a failure. No completion
+            // is forwarded to either listener for that case.
+            let success = accepted && reported
+            self.completedRequest = success ? request : nil
             if success { self.completedPlaybackCount += 1 }
-            if !success { self.message = "音声を再生できませんでした。もう一度お試しください。" }
+            else {
+                self.message = "音声を再生できませんでした。もう一度お試しください。"
+            }
         }
         do {
             let started: Bool
@@ -80,12 +95,14 @@ final class KoreanAudioService: ObservableObject, LearningAudioPlaying {
                 guard let asset = audio.asset, let url = recordings.url(for: asset) else { isPlaying = false; message = AudioAvailability.recordingMissing.message; return false }
                 started = try backend.playFile(url, rate: AudioPolicy.recordingRate(speed), finished: finished)
             }
+            accepted = started
             if !started { finished(false) }
+            else if let pending { finished(pending) }
             return started
-        } catch { finished(false); return false }
+        } catch { accepted = false; finished(false); return false }
     }
     func stop() {
-        generation = UUID(); backend.stop(); isPlaying = false; message = nil
+        generation = UUID(); completedRequest = nil; backend.stop(); isPlaying = false; message = nil
     }
 }
 

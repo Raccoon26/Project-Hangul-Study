@@ -42,6 +42,10 @@ protocol ProgressRepository: Sendable {
     func isFavorite(_ reference: LookupReference) async throws -> Bool
     func setFavorite(_ reference: LookupReference, enabled: Bool) async throws
     func rememberLookup(_ reference: LookupReference, now: Date) async throws
+    func reviewPlan(now: Date, timeZoneID: String) async throws -> ReviewPlan
+    func recentMistakes(for area: MistakeArea) async throws -> [ContentID]
+    func reviewResults(_ id: UUID) async throws -> ReviewResults
+    func activePractice(kind: LookupKind) async throws -> ReviewSession?
     func beginLookupPractice(ids: [ContentID], kind: LookupKind, now: Date) async throws -> ReviewSession
 
     func curriculumProfile() async throws -> CurriculumProfile?

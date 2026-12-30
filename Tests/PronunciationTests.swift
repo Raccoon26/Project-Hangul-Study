@@ -65,6 +65,33 @@ final class PronunciationTests: XCTestCase {
         XCTAssertFalse(service.play(request, speed: .slow)); XCTAssertEqual(backend.fileCount, 0)
         XCTAssertNil(backend.text)
     }
+    @MainActor
+    func testPlaybackTokenCannotAuthorizeAnotherQuestionOrCountTwice() {
+        let backend = FakeAudioBackend()
+        let audio = KoreanAudioService(backend:backend,recordings:NoRecordings())
+        XCTAssertTrue(audio.play(tts("듣기"),speed:.normal))
+        let original = audio.currentRequest
+        let old = backend.completion
+        audio.stop()
+        old?(true)
+        XCTAssertNil(audio.completedRequest)
+        XCTAssertTrue(audio.play(tts("말하기"),speed:.slow))
+        let playing = audio.currentRequest
+        XCTAssertNotEqual(original,playing)
+        let fail = backend.completion
+        fail?(false)
+        fail?(true)
+        XCTAssertNil(audio.completedRequest)
+        XCTAssertEqual(audio.completedPlaybackCount,0)
+        XCTAssertTrue(audio.play(tts("말하기"),speed:.normal))
+        let accepted = audio.currentRequest
+        let success = backend.completion
+        success?(true); success?(true)
+        XCTAssertEqual(audio.completedRequest,accepted)
+        XCTAssertNotEqual(audio.completedRequest,original)
+        XCTAssertEqual(audio.completedPlaybackCount,1)
+    }
+
     func testLateCancelledCompletionCannotFinishNewPlayback() {
         let backend = FakeAudioBackend()
         let service = KoreanAudioService(backend: backend, recordings: NoRecordings())

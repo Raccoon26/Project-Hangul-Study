@@ -36,3 +36,16 @@ struct LookupPractice: Identifiable, Sendable {
     let id: UUID
     let kind: LookupKind
 }
+
+/// Retain tap order across pages. An empty selection never implies "all".
+struct PracticeSelection {
+    private(set) var ids: [ContentID] = []
+    init(_ values:[ContentID] = []) {
+        for value in values where !ids.contains(value) && ids.count < 20 { ids.append(value) }
+    }
+    func canToggle(_ id:ContentID) -> Bool { ids.contains(id) || ids.count < 20 }
+    mutating func toggle(_ id:ContentID) {
+        if let index = ids.firstIndex(of:id) { ids.remove(at:index) }
+        else if canToggle(id) { ids.append(id) }
+    }
+}
